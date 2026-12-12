@@ -1,375 +1,217 @@
 /**
- * VIP HELL — "The Boy in 404"
- * A short emotional horror story told in photographs.
- * Shared by the Telegram bot and the mini app. All copy is English.
- * Everything here is fiction. No real people, no real events.
+ * VIP HELL — "The Hotel That Remembers Everyone"
+ *
+ * A scroll-driven short story. No choices, no quizzes, no buttons that ask
+ * the reader to solve anything. The only interaction is physical: hold the
+ * light, and the light holds you back.
+ *
+ * All copy is fiction. No real people, no real events.
  */
 
-export type Tone = "mercy" | "guilt" | "escape" | "truth";
-
-export const TONES: Tone[] = ["mercy", "guilt", "escape", "truth"];
-export type Scores = Record<Tone, number>;
-export const EMPTY_SCORES: Scores = { mercy: 0, guilt: 0, escape: 0, truth: 0 };
-
-export type Choice = {
+export type Act = {
   id: string;
-  label: string;
-  /** What the hotel whispers back, a beat later. */
-  whisper: string;
-  adds: Partial<Scores>;
-};
-
-export type Chapter = {
-  id: string;
-  number: number;
   image: string;
-  kicker: string;
-  title: string;
+  /** Small label in the corner of the frame. */
+  mark: string;
+  /** Large passage. Rendered line by line in empty space. */
   lines: string[];
-  /** Optional emotional decision. Without it the reader just continues. */
-  choices?: Choice[];
-  /** A single line under the photo in the bot, kept short for captions. */
+  /** Optional gate: the reader must hold to keep the scene alive. */
+  hold?: {
+    label: string;
+    seconds: number;
+    whileHolding: string;
+    onComplete: string;
+    onRelease: string;
+  };
+  /** Short line under the frame in the Telegram bot. */
   caption: string;
+  /** Deliberately off-balance framing: where the eye is pushed. */
+  focus?: string;
+  /** 0.3 – 0.7; how much of the room survives the darkness. */
+  light?: number;
 };
 
-export const CHAPTERS: Chapter[] = [
+export const ACTS: Act[] = [
   {
-    id: "checkin",
-    number: 1,
-    image: "/images/gate.jpg",
-    kicker: "03:12 · the last guest",
-    title: "You shouldn't have stopped",
+    id: "arrival",
+    image: "/images/atmo-door.jpg",
+    focus: "72% 58%",
+    light: 0.46,
+    mark: "03:12 · arrivals",
     lines: [
-      "The hotel was not on the map. It appeared between one street and the next.",
-      "The doors were open. The lights were on. Nobody was inside.",
-      "At the desk, an old woman was writing names into a guest book.",
-      "Your name was already there. So was another one. It had been crossed out, twice, both times with a shaking hand.",
-    ],
-    choices: [
-      {
-        id: "ask",
-        label: "\"Whose name did you cross out?\"",
-        whisper: "She did not look up. \"The boy from 404. He has been waiting since 1998.\"",
-        adds: { mercy: 2, truth: 1 },
-      },
-      {
-        id: "silent",
-        label: "Say nothing. Sign under his name",
-        whisper: "The ink moved on its own. It wrote: thank you for coming back.",
-        adds: { guilt: 2 },
-      },
+      "You did not book a room.",
+      "You do not remember turning off the road.",
+      "But there is a light under the door, and it is the only light in the whole street, so you go in.",
     ],
     caption:
-      "03:12. The hotel was not on the map.\n\nAt the desk, an old woman was writing names into a guest book. Your name was already there — and so was another one, crossed out twice.",
+      "You did not book a room. You do not remember turning off the road.\n\nBut there is a light under the door, and it is the only light in the whole street, so you go in.",
+  },
+  {
+    id: "book",
+    image: "/images/atmo-window.jpg",
+    focus: "30% 40%",
+    light: 0.52,
+    mark: "03:19 · the desk",
+    lines: [
+      "The clerk does not look up.",
+      "\"Name.\"",
+      "You give it. He turns the pages, forwards, then back. Twice. Three times.",
+      "\"I'm sorry,\" he says, and he means it. \"You are not in the book. The hotel remembers everyone. It does not remember you.\"",
+    ],
+    caption:
+      "The clerk does not look up. \"Name.\"\n\nHe turns the pages, forwards, then back. Twice. Three times.\n\n\"I'm sorry. You are not in the book. The hotel remembers everyone. It does not remember you.\"",
   },
   {
     id: "corridor",
-    number: 2,
-    image: "/images/corridor.jpg",
-    kicker: "03:26 · floor four",
-    title: "One door is open",
+    image: "/images/atmo-corridor.jpg",
+    focus: "20% 50%",
+    light: 0.44,
+    mark: "03:26 · floor four",
     lines: [
-      "The elevator went up without being asked. The fourth floor smelled of rain and old paper.",
-      "Every door in the corridor was shut. Except one.",
-      "404.",
-      "Inside, a small lamp was burning. Someone had been keeping it on for a very long time.",
+      "He gives you a key anyway. He should not have.",
+      "The corridor has no windows. The only light is one lamp, and it is already getting tired.",
+      "You understand something the moment you see it: this light does not simply burn.",
+      "It burns because someone is paying attention.",
     ],
+    hold: {
+      label: "Hold to keep the light",
+      seconds: 4.5,
+      whileHolding: "It steadies. Something down the corridor stops moving.",
+      onComplete: "You held on. The lamp remembered you for it, and so did whatever is in the dark.",
+      onRelease: "The light sinks. In the dark at the end of the corridor, something takes one step closer.",
+    },
     caption:
-      "The elevator went up without being asked.\n\nEvery door on the fourth floor was shut. Except one: 404.\n\nInside, a small lamp was burning. Someone had kept it on for a very long time.",
+      "The corridor has no windows. One lamp, already getting tired.\n\nYou understand: this light does not simply burn. It burns because someone is paying attention.",
   },
   {
-    id: "boat",
-    number: 3,
-    image: "/images/boy.jpg",
-    kicker: "03:41 · the boy",
-    title: "He is folding a paper boat",
+    id: "boy",
+    image: "/images/atmo-bed.jpg",
+    focus: "82% 62%",
+    light: 0.48,
+    mark: "04:03 · room 404",
     lines: [
-      "He sat on the edge of the bed with his back to the door, folding a paper boat, over and over, as if the first nine hundred had not been good enough.",
-      "He was small. Maybe seven. His shoes were missing.",
-      "\"You're not my mother,\" he said, without turning around.",
-      "\"She said she'd come at dawn. Dawn is taking so long.\"",
-    ],
-    choices: [
-      {
-        id: "promise",
-        label: "\"I'll take the boat to her.\"",
-        whisper: "For the first time, he turned. He had his mother's eyes and they were very tired.",
-        adds: { mercy: 3 },
-      },
-      {
-        id: "truth",
-        label: "\"There is no dawn here.\"",
-        whisper: "He kept folding. \"I know,\" he said quietly. \"But she doesn't.\"",
-        adds: { truth: 3 },
-      },
+      "The door was already open. The bed has not been slept in for twenty-four years.",
+      "A boy sits on the floor with his back to you, folding a paper boat. Over and over. As if the first nine hundred were not good enough.",
+      "\"Are you here for me?\" he asks. \"Nobody is ever here for me.\"",
+      "You do not answer, because he is not the one who has been forgotten tonight.",
     ],
     caption:
-      "He sat on the edge of the bed, folding a paper boat, over and over, as if the first nine hundred had not been good enough.\n\n\"You're not my mother. She said she'd come at dawn.\"\n\n\"Dawn is taking so long.\"",
+      "\"Are you here for me?\" he asks. \"Nobody is ever here for me.\"\n\nHe keeps folding his paper boat. He does not turn around.",
   },
   {
-    id: "photograph",
-    number: 4,
-    image: "/images/family.jpg",
-    kicker: "04:03 · the photograph",
-    title: "One of you was erased",
+    id: "hall",
+    image: "/images/atmo-hall.jpg",
+    focus: "68% 38%",
+    light: 0.4,
+    mark: "04:40 · the hall",
     lines: [
-      "A photograph was pinned to the wall, burnt at one corner.",
-      "Two children stood in front of the gate of this hotel. The older one was smiling and holding a paper boat.",
-      "The younger one had been smeared away. Not cut. Not torn. Smeared, as though someone rubbed the image with a thumb until the memory gave up.",
-      "On the back, in a child's handwriting: don't forget me.",
+      "Downstairs, dinner is served. Every table full. Every chair has a name card.",
+      "You walk the length of the room, reading them. You do not find yours.",
+      "Nobody looks up. Not because they hate you. Because to them, you are not there.",
+      "This is the quiet part of the night: not being hated. Not being seen at all.",
     ],
     caption:
-      "A photograph burnt at one corner. Two children in front of this gate.\n\nThe younger one had been smeared away — not cut, not torn. Erased, as though someone rubbed the image until the memory gave up.\n\nOn the back: don't forget me.",
+      "Every table is full. Every chair has a name card.\n\nYou walk the length of the room, reading them. You do not find yours.\n\nNobody looks up. Not because they hate you. Because to them, you are not there.",
   },
   {
-    id: "shoe",
-    number: 5,
-    image: "/images/shoe.jpg",
-    kicker: "04:20 · under the bed",
-    title: "One shoe. Never two",
+    id: "mirror",
+    image: "/images/atmo-mirror.jpg",
+    focus: "24% 44%",
+    light: 0.5,
+    mark: "05:11 · the mirror",
     lines: [
-      "The shoe was under the bed, half-buried in dust, small enough to fit in one hand.",
-      "The corridor was quiet. The lamp flickered, then steadied, like a person deciding whether to be brave.",
-      "The boy had not moved. He was waiting for you to say something.",
+      "The mirror at the end of the hall is so dark it looks painted.",
+      "Still — someone is standing in it.",
+      "You lean closer. It leans closer. It is your face, almost. It is the face you would have if nobody had ever said your name out loud.",
+      "You have been holding your breath for a while now. That is the only reason you notice.",
     ],
-    choices: [
-      {
-        id: "keep",
-        label: "Pick the shoe up and put it in your pocket",
-        whisper: "It was warm. It should not have been warm.",
-        adds: { mercy: 2, guilt: 1 },
-      },
-      {
-        id: "leave",
-        label: "Leave it where it is. It isn't yours",
-        whisper: "Behind you, the folding stopped. Then started again, slower.",
-        adds: { escape: 3 },
-      },
-    ],
+    hold: {
+      label: "Hold to look at it",
+      seconds: 5,
+      whileHolding: "The reflection steadies. It is waiting for you to stop being afraid of it.",
+      onComplete: "You looked. It did not look away first. Something in your chest unclenches.",
+      onRelease: "The glass goes black. The corridor gets longer. You can hear the rain again.",
+    },
     caption:
-      "The shoe was under the bed, half-buried in dust, small enough to fit in one hand.\n\nBehind you, the boy was folding his paper boat, waiting for you to say something.",
+      "The mirror is so dark it looks painted. Still — someone is standing in it.\n\nIt is the face you would have if nobody had ever said your name out loud.",
   },
   {
-    id: "note",
-    number: 6,
-    image: "/images/note.jpg",
-    kicker: "04:38 · the letter",
-    title: "It was never sent",
+    id: "gift",
+    image: "/images/atmo-door.jpg",
+    focus: "72% 58%",
+    light: 0.46,
+    mark: "05:44 · the boat",
     lines: [
-      "On the desk: a letter, water-stained, the pencil almost gone.",
-      "\"Mama. The man at the desk said you were coming. I waited by the window. I made you a boat. I am not scared, I am just cold.\"",
-      "The rest had been rubbed away by a thumb, the same thumb that erased the photograph.",
-      "\"If you get this, do not come here.\"",
+      "The boy is standing in the doorway. He has stopped folding.",
+      "\"I know your name,\" he says. \"I've been writing it on the boats. Someone has to write it.\"",
+      "He holds one out. There it is, in a child's handwriting, spelled exactly right.",
+      "\"You don't have to stay,\" he says. \"But you can. I'll remember you either way.\"",
     ],
     caption:
-      "On the desk: a letter, water-stained, the pencil almost gone.\n\n\"Mama. The man at the desk said you were coming. I waited by the window. I made you a boat. I am not scared, I am just cold.\"\n\n\"If you get this, do not come here.\"",
-  },
-  {
-    id: "glass",
-    number: 7,
-    image: "/images/hands.jpg",
-    kicker: "04:51 · the door",
-    title: "Two small hands",
-    lines: [
-      "The bathroom door was locked from the outside. Someone had locked it, a long time ago, and never come back.",
-      "Through the frosted glass: two small hands, pressed flat.",
-      "They were not tapping. They were not scratching. They were only resting there, the way a child rests against a window when the waiting has gone on too long.",
-      "You had one choice left. And it was not about the boy at all.",
-    ],
-    choices: [
-      {
-        id: "open",
-        label: "Unlock the door",
-        whisper: "The glass went cold under your hand. On the other side, something let go, and finally breathed.",
-        adds: { mercy: 3, truth: 1 },
-      },
-      {
-        id: "listen",
-        label: "Put your hand against his and stay",
-        whisper: "Neither of you spoke. It was the longest kindness in the building.",
-        adds: { truth: 3, guilt: 1 },
-      },
-      {
-        id: "go",
-        label: "Walk away. Leave the corridor behind",
-        whisper: "The lamp behind you went out. Somewhere in the dark, the folding started again.",
-        adds: { escape: 3 },
-      },
-    ],
-    caption:
-      "The bathroom door was locked from the outside, a long time ago.\n\nThrough the frosted glass: two small hands, pressed flat. Not tapping. Not scratching. Only resting, the way a child rests against a window when the waiting has gone on too long.",
+      "\"I know your name,\" he says. \"I've been writing it on the boats. Someone has to write it.\"\n\nHe holds one out. There it is, spelled exactly right.",
   },
   {
     id: "dawn",
-    number: 8,
     image: "/images/dawn.jpg",
-    kicker: "05:58 · dawn, almost",
-    title: "The guest book is open",
+    focus: "40% 60%",
+    light: 0.55,
+    mark: "05:58 · dawn",
     lines: [
-      "The lobby was grey with first light. The desk was empty. The lamp had been turned off.",
-      "The guest book lay open. Your name was there. Under it, fresh ink:",
-      "\"Thank you for not forgetting me. Nobody ever reads 404.\"",
-      "Outside, the street appeared between one building and the next, exactly where it should be.",
-      "You could leave. The hotel would not stop you. That was never the hard part.",
-    ],
-    choices: [
-      {
-        id: "write",
-        label: "Write your name under his",
-        whisper: "The ink was still wet. Somewhere upstairs, a paper boat floated on the carpet.",
-        adds: { mercy: 2, truth: 2 },
-      },
-      {
-        id: "leave",
-        label: "Step outside and never look back",
-        whisper: "The door closed softly behind you, the way a house does when it is sorry.",
-        adds: { escape: 3 },
-      },
+      "The window goes grey. The lamps turn themselves off, one by one, the way a house settles.",
+      "At the desk, the clerk is closing the guest book.",
+      "On the last page, in a child's handwriting, is the only entry from tonight.",
     ],
     caption:
-      "The lobby was grey with first light. The lamp had been turned off.\n\nThe guest book lay open. Under your name, fresh ink:\n\n\"Thank you for not forgetting me. Nobody ever reads 404.\"",
+      "The window goes grey. The lamps turn themselves off, one by one.\n\nOn the last page of the guest book, the only entry from tonight.",
   },
 ];
 
-/* ---------------------------------------------------------------- */
-/* Endings — written as letters, not as verdicts.                    */
-/* ---------------------------------------------------------------- */
+/* ------------------------------------------------------------------ */
+/* Two endings: what the night heard from you.                        */
+/* ------------------------------------------------------------------ */
 
 export type Ending = {
-  key: Tone;
-  number: string;
+  key: "held" | "letgo";
   title: string;
   subtitle: string;
   body: string[];
   signoff: string;
-  image: string;
 };
 
-export const ENDINGS: Ending[] = [
-  {
-    key: "mercy",
-    number: "404 · M",
-    title: "The One Who Opened",
-    subtitle: "you are the reason a locked room is only locked until someone arrives",
-    body: [
-      "You opened the door. That is all. You did not bring him back and you could not have, no matter what the hotel promised you at 3 a.m.",
-      "But he was not alone at the end, and that is not a small thing. It is the only thing.",
-      "People will tell you that you feel too much — that you take other people's weather into your own house and sit with it. They mean it as a warning. It has never been a warning. It is the whole point of you.",
-      "The hotel has no room for you. It checked. You keep giving your key away.",
-    ],
-    signoff: "— the boy in 404, one last time",
-    image: "/images/hands.jpg",
-  },
-  {
-    key: "truth",
-    number: "404 · T",
+export const ENDINGS: Record<"held" | "letgo", Ending> = {
+  held: {
+    key: "held",
     title: "The One Who Stayed",
-    subtitle: "you would rather sit in the dark with someone than promise them light",
+    subtitle: "you keep things alive by paying attention to them",
     body: [
-      "You did not lie to him. Not once. When he said dawn was taking so long, you told him the truth, and then you stayed anyway.",
-      "That is rarer than kindness. Kindness is easy in the morning. Honesty is difficult at four in the morning, in a building that is lying to you.",
-      "You will spend your life being the person others call when they cannot be comforted — only accompanied. Do not mistake that for a lesser role.",
-      "The lamp is off now. The corridor is quiet. And for the first time since 1998, nobody in this building is waiting alone.",
+      "Twice tonight the light almost went out, and twice you kept it on with nothing but your own patience. Nobody asked you to. Nobody was watching.",
+      "That is who you are. The one who stays in the conversation a minute longer, the one who notices when a room has gone quiet in the wrong way, the one who remembers the names of people who are used to being forgotten.",
+      "It is not a soft thing. It is the hardest thing there is, and it is quietly how people survive each other.",
+      "The hotel will not remember you. It does not need to. There is a boy who wrote your name on a paper boat, and that will do.",
     ],
-    signoff: "— the desk clerk, who has been here longer than the building",
-    image: "/images/corridor.jpg",
+    signoff: "— the guest book, last page",
   },
-  {
-    key: "guilt",
-    number: "404 · G",
-    title: "The One Who Signed",
-    subtitle: "you carry things that were never handed to you",
+  letgo: {
+    key: "letgo",
+    title: "The One Who Let Go",
+    subtitle: "you have learned to loosen your grip before anything can be taken from you",
     body: [
-      "You signed under his name without asking why it was crossed out. You already knew. You always know, before anyone tells you.",
-      "You have been apologising for years to people who never accused you. You keep a list of small failures nobody else remembers.",
-      "The hotel is full of guests like you. We give them the softest beds, and they lie awake anyway.",
-      "Put the list down. Not because it is nothing — because it is not yours. He would tell you so, if you let him.",
+      "You let the light fall, and the corridor got longer, and you did not chase it. You have done this before, with other rooms, other people.",
+      "Nobody taught you to do that. You learned it the way everyone learns it — by holding something once, and having it go out in your hands anyway.",
+      "Here is what the night wants to tell you, and it will only say it once: letting go is a skill, not a verdict.",
+      "The boy wrote your name down anyway. The boat is still on the desk. It is not too late to pick it up.",
     ],
-    signoff: "— the old woman at the desk",
-    image: "/images/note.jpg",
+    signoff: "— the lamp in the corridor, half asleep",
   },
-  {
-    key: "escape",
-    number: "404 · E",
-    title: "The One Who Left",
-    subtitle: "you have survived everything, and you are so tired of surviving",
-    body: [
-      "You walked away from the corridor, the shoe, the boat, the hands behind the glass. You did not look back. You have practice.",
-      "Leaving is not cruelty. Sometimes it is the only honest thing a person has left in the tank at 5 a.m.",
-      "But the hotel wants you to know one thing before it lets you go, and it will not repeat it:",
-      "The door you keep walking past is not his. It is yours. And it does not need to be kicked in — only touched, once, by somebody who is not afraid of what is behind it.",
-    ],
-    signoff: "— the lamp in room 404, turned off, finally",
-    image: "/images/dawn.jpg",
-  },
-];
+};
 
-export function pickEnding(scores: Scores): Ending {
-  let best: Tone = "mercy";
-  let bestScore = -1;
-  for (const key of TONES) {
-    const value = scores[key] ?? 0;
-    if (value > bestScore) {
-      bestScore = value;
-      best = key;
-    }
-  }
-  return ENDINGS.find((e) => e.key === best) ?? ENDINGS[0];
+export function pickEnding(holdSeconds: number, releases: number): Ending {
+  const held = holdSeconds >= 6 && releases <= 3;
+  return held ? ENDINGS.held : ENDINGS.letgo;
 }
 
-/** Compact, URL-safe score encoding for callback_data: m2g0e1t0 */
-export function encodeScores(scores: Scores): string {
-  return TONES.map((t) => `${t[0]}${Math.min(99, Math.max(0, scores[t] ?? 0))}`).join("");
-}
-
-export function decodeScores(encoded: string): Scores {
-  const scores: Scores = { ...EMPTY_SCORES };
-  const matched = encoded.match(/[mget]\d{1,2}/g) ?? [];
-  for (const chunk of matched) {
-    const tone = chunk[0];
-    const value = Number(chunk.slice(1));
-    if (tone === "m") scores.mercy += value;
-    if (tone === "g") scores.guilt += value;
-    if (tone === "e") scores.escape += value;
-    if (tone === "t") scores.truth += value;
-  }
-  return scores;
-}
-
-export function applyChoice(scores: Scores, adds: Partial<Scores>): Scores {
-  const next = { ...scores };
-  for (const [key, value] of Object.entries(adds) as [Tone, number][]) {
-    next[key] = (next[key] ?? 0) + value;
-  }
-  return next;
-}
-
-export function endingText(ending: Ending): string {
-  return [
-    `VIP HELL — ${ending.number}`,
-    ending.title,
-    ending.subtitle,
-    "",
-    ...ending.body,
-    "",
-    ending.signoff,
-    "",
-    "t.me/viphellbot",
-  ].join("\n");
-}
-
-/* ---------------------------------------------------------------- */
-/* The bot's opening beat — short, unnerving, no buttons needed.    */
-/* ---------------------------------------------------------------- */
-
-export const OPENING_BEATS: string[] = [
-  "Do not read this at night.",
-  "In 1998, a boy checked into room 404 with his mother.\n\nHe never checked out.",
-  "The hotel was demolished in 2004. The rooms are still there.",
-  "At 03:12, its doors open for exactly one guest.",
-];
-
-export const WHISPERS: { title: string; text: string }[] = [
+/** Telegram bot openings — short, one image, no buttons to solve. */
+export const BOT_WHISPERS: { title: string; text: string }[] = [
   {
     title: "The Light Under the Door",
     text: "At night you saw light under the door. You sat up to look — nothing. You lay back down. The light returned. The third time you almost laughed, because it was so strange: the light only appeared when you were lying down. It was waiting for you to get comfortable.",
@@ -380,11 +222,7 @@ export const WHISPERS: { title: string; text: string }[] = [
   },
   {
     title: "Recommended For You",
-    text: "I searched for \"the scariest video.\" One result: uploaded eleven years ago, zero views. I opened it — a dark room, someone breathing slowly. After six minutes, a voice said: \"Finally.\" The next day it recommended the video to me again. This time the upload date was today.",
-  },
-  {
-    title: "The Mirror Delay",
-    text: "I brush my teeth in front of the mirror. One day the reflection was late — only half a second. I stopped brushing; it kept going. Now I test it every morning: who lags behind. Today it lifted its head before I did, and I did not correct it.",
+    text: "I searched for \"the scariest video.\" One result: uploaded eleven years ago, zero views. I opened it — a dark room, someone breathing slowly. After six minutes, a voice said: \"Finally.\" The next day it recommended the video again. This time the upload date was today.",
   },
   {
     title: "Thin Walls",

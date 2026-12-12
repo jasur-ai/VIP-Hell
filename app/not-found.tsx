@@ -3,19 +3,17 @@ import Link from "next/link";
 export default function NotFound() {
   return (
     <>
-      <div className="shade" aria-hidden />
-      <div className="wrap">
-        <section className="page centered">
-          <p className="kicker">404</p>
-          <h1>This room does not exist</h1>
-          <p>It was never on the floor plan. Someone has been keeping the lamp on in it anyway.</p>
-          <div className="story-actions" style={{ width: "100%", maxWidth: 320 }}>
-            <Link className="primary" href="/" style={{ textAlign: "center", textDecoration: "none", display: "block" }}>
-              Back to the lobby
-            </Link>
-          </div>
-        </section>
-      </div>
+      <div className="void" aria-hidden />
+      <main className="page" style={{ justifyContent: "center" }}>
+        <p className="page-kicker">404</p>
+        <h1>This room was never on the plan</h1>
+        <p>Someone keeps the lamp on in it anyway.</p>
+        <div className="letter-actions">
+          <Link className="continue" href="/">
+            Back to the lobby
+          </Link>
+        </div>
+      </main>
     </>
   );
 }

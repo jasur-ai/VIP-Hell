@@ -1,88 +1,70 @@
 import { NextResponse } from "next/server";
-import { APP_URL, BOT_TOKEN, escapeHtml, tg, type TgUser } from "@/lib/telegram";
-import { CHAPTERS, ENDINGS, WHISPERS, decodeScores, pickEnding } from "@/lib/story";
+import { APP_URL, BOT_TOKEN, escapeHtml, tg } from "@/lib/telegram";
+import { BOT_WHISPERS, ACTS, ENDINGS } from "@/lib/story";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Update = {
-  update_id: number;
   message?: {
-    message_id: number;
     chat: { id: number; type: string };
-    from?: TgUser;
+    from?: { id: number; first_name?: string };
     text?: string;
   };
-  callback_query?: {
-    id: string;
-    from: TgUser;
-    data?: string;
-  };
+  callback_query?: { id: string; from: { id: number }; data?: string };
 };
 
 const START_CAPTION = `<b>VIP HELL</b>
-<code>hotel · room 404 · 03:12</code>
 
-In 1998 a boy checked into room 404 with his mother.
-He never checked out.
+A hotel that remembers everyone.
 
-The hotel was demolished in 2004. The rooms are still there.
-Tonight its doors open for exactly one guest.
+In 1998 a boy checked into room 404 with his mother. He never checked out. The building came down in 2004. The rooms did not.
 
-<b>How it works</b>
-Press <b>Open the door</b> and the story plays in pictures — eight photographs, three decisions, one letter at the end. The letter is written for you. You will know which line is yours.
+Tonight its doors open for exactly one guest, and for once the guest book has a blank page.
 
-<b>Commands</b>
-/start — the guest book
+<b>How it goes</b>
+Go in, and the night plays itself — eight scenes in the dark, one lamp you have to hold with your finger, and a last page written for whoever showed up.
+
+<b>What to type</b>
+/start — this page
+/room404 — the room, and why the lamp is still on
 /whisper — a short story. Read it with the lights on.
-/room404 — what happened in this room
-/rules — the house rules
-/letter — the last letter you received
+/rules — what the clerk wrote on the back of the book
+/letter — the last page you received
 /help — help
 
-<i>Fiction. Sound and vibration inside. You can leave whenever you like.</i>`;
+<i>Fiction. Headphones help. You can leave whenever you like.</i>`;
 
-const HELP = `<b>Help</b>
+const ROOM_404 = `<b>Room 404</b>
 
-/start — begin here
-/whisper — a short horror story, one per press
-/room404 — the room, and what is written on the desk
-/rules — the eight house rules
-/letter — your last ending, if you have one
-/help — this message
+<b>1998</b> — a boy and his mother check in. She leaves before dawn to find a doctor. She does not come back.
+<b>1999</b> — the boy is listed as a permanent guest. Nobody asks why.
+<b>2004</b> — the building is demolished. Room 404 is not on the plans.
+<b>Every night since</b> — housekeeping makes the bed. The lamp is left on.
+<b>Tonight</b> — the clerk finds a blank page in the guest book for the first time in twenty-four years.
 
-Everything is fiction. Nothing describes real people or real events.`;
+<i>The hotel remembers everyone. That is not the same as remembering you.</i>`;
 
-const ROOM_404 = `<b>Room 404 — the file</b>
+const RULES = `<b>Written on the back of the guest book</b>
 
-<b>1998</b> — a boy and his mother check in. The mother leaves at dawn to find a doctor. She does not come back.
-<b>2001</b> — the boy is registered as a permanent guest. Nobody asks why.
-<b>2004</b> — the building is demolished. Room 404 is not listed in the plans.
-<b>Tonight</b> — the desk clerk writes a new name in the book. The lamp in 404 is already on.
+01 · The lift goes up. It does not come back down.
+02 · The book has no blank pages. If your name is missing, that is the answer.
+03 · One lamp on the fourth floor is always lit. Nobody has found the switch.
+04 · Do not count the doors. The corridor counts back.
+05 · If a reflection is late, wait for it. Do not walk away first.
+06 · The dining room is always full. The food is never warm.
+07 · Room 404 is cleaned every night. Nobody asks why.
 
-<i>Nobody ever reads 404. That is the whole problem.</i>`;
+<i>He says they are not rules. He says they are just things he noticed.</i>`;
 
-const RULES = `<b>The house rules</b>
-
-01 · Do not take the elevator.
-02 · Never write your name in the guest book.
-03 · Do not knock on 404. Wait until it opens.
-04 · Never turn your back on a mirror.
-05 · Whoever you meet in the corridor saw you first.
-06 · Do not sit in the empty chair at dinner.
-07 · Never lie in this building.
-08 · Do not look for the exit.
-
-<i>Everyone knows them. Nobody follows them.</i>`;
-
-function keyboard(withOpen = true) {
+function keyboard(open = true) {
   const rows: Array<Array<Record<string, unknown>>> = [];
-  if (withOpen) rows.push([{ text: "🚪 Open the door", web_app: { url: `${APP_URL}/` } }]);
+  if (open) rows.push([{ text: "🚪 Go in", web_app: { url: `${APP_URL}/` } }]);
   rows.push([
     { text: "🕯 Whisper", callback_data: "whisper" },
     { text: "🚬 Room 404", callback_data: "room404" },
   ]);
-  rows.push([{ text: "📖 House rules", callback_data: "rules" }]);
+  rows.push([{ text: "📖 Notes", callback_data: "rules" }]);
   return { inline_keyboard: rows };
 }
 
@@ -96,35 +78,20 @@ async function send(chatId: number, text: string, extra: Record<string, unknown>
   });
 }
 
-/** /start — one photograph, one clear instruction, three quiet buttons. */
-async function startPhoto(chatId: number) {
+async function startPage(chatId: number) {
   const sent = await tg("sendPhoto", {
     chat_id: chatId,
-    photo: `${APP_URL}/images/gate.jpg`,
+    photo: `${APP_URL}/images/atmo-corridor.jpg`,
     caption: START_CAPTION,
     parse_mode: "HTML",
     reply_markup: keyboard(),
   });
-  if (!sent) {
-    await send(chatId, START_CAPTION, { reply_markup: keyboard() });
-  }
+  if (!sent) await send(chatId, START_CAPTION, { reply_markup: keyboard() });
 }
 
 function randomWhisper() {
-  const w = WHISPERS[Math.floor(Math.random() * WHISPERS.length)];
+  const w = BOT_WHISPERS[Math.floor(Math.random() * BOT_WHISPERS.length)];
   return `<b>${escapeHtml(w.title)}</b>\n\n${escapeHtml(w.text)}`;
-}
-
-function letterText(encoded: string) {
-  const ending = pickEnding(decodeScores(encoded));
-  return [
-    `<b>${escapeHtml(ending.title)}</b>`,
-    `<i>${escapeHtml(ending.subtitle)}</i>`,
-    "",
-    ...ending.body.map((p) => escapeHtml(p)),
-    "",
-    `<i>${escapeHtml(ending.signoff)}</i>`,
-  ].join("\n");
 }
 
 async function handleMessage(message: NonNullable<Update["message"]>) {
@@ -136,10 +103,14 @@ async function handleMessage(message: NonNullable<Update["message"]>) {
   switch (command) {
     case "/start":
     case "/restart":
-      await startPhoto(chatId);
+      await startPage(chatId);
       return;
     case "/help":
-      await send(chatId, HELP, { reply_markup: keyboard() });
+      await send(
+        chatId,
+        `<b>Help</b>\n\n/start — the front page\n/room404 — the room\n/whisper — a short story\n/rules — notes from the desk\n/letter — your last page\n\nEverything is fiction. Nothing here describes real people or real events.`,
+        { reply_markup: keyboard() },
+      );
       return;
     case "/whisper":
       await send(chatId, randomWhisper(), { reply_markup: keyboard() });
@@ -152,21 +123,21 @@ async function handleMessage(message: NonNullable<Update["message"]>) {
       await send(chatId, RULES, { reply_markup: keyboard() });
       return;
     case "/letter":
-    case "/verdict":
+    case "/end":
       await send(
         chatId,
-        "The letter is written only after the last photograph.\nOpen the door — the hotel already knows what it will say.",
+        `The last page is written only after the night ends.\n\nGo in — the desk is already open.`,
         { reply_markup: keyboard() },
       );
       return;
     default:
       if (raw.startsWith("/")) {
-        await send(chatId, "No such command. The door is still open.", { reply_markup: keyboard() });
+        await send(chatId, "No such command. The lamp is still on.", { reply_markup: keyboard() });
         return;
       }
       await send(
         chatId,
-        "There is no sound in here.\nBut the lamp in 404 is still on — open the door.",
+        "There is no sound in here.\nBut there is a light under the door, and it is the only one on the street.",
         { reply_markup: keyboard() },
       );
   }
@@ -189,21 +160,22 @@ async function handleCallback(callback: NonNullable<Update["callback_query"]>) {
     await send(chatId, RULES, { reply_markup: keyboard() });
     return;
   }
-  if (data.startsWith("letter:")) {
-    await send(chatId, letterText(data.slice(7)), { reply_markup: keyboard() });
+  if (data.startsWith("ending:")) {
+    const key = data.split(":")[1] === "held" ? "held" : "letgo";
+    const ending = ENDINGS[key];
+    await send(chatId, `<b>${escapeHtml(ending.title)}</b>\n<i>${escapeHtml(ending.subtitle)}</i>`);
     return;
   }
-  if (data.startsWith("ending:")) {
-    const ending = ENDINGS.find((e) => e.key === data.split(":")[1]);
-    if (ending) await send(chatId, `<b>${escapeHtml(ending.title)}</b>\n<i>${escapeHtml(ending.subtitle)}</i>`);
+  if (data === "scenes") {
+    const list = ACTS.map((a) => `${a.mark} — ${escapeHtml(a.lines[0])}`).join("\n");
+    await send(chatId, `<b>Tonight</b>\n\n${list}`, { reply_markup: keyboard() });
   }
 }
 
 export async function POST(request: Request) {
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
   if (secret) {
-    const header = request.headers.get("x-telegram-bot-api-secret-token");
-    if (header !== secret) {
+    if (request.headers.get("x-telegram-bot-api-secret-token") !== secret) {
       return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
     }
   }
@@ -233,6 +205,6 @@ export async function GET() {
     ok: true,
     bot: BOT_TOKEN ? "token configured" : "token missing",
     app: APP_URL,
-    chapters: CHAPTERS.length,
+    scenes: ACTS.length,
   });
 }
