@@ -28,6 +28,7 @@ export default function HellApp() {
   const [sound, setSound] = useState(false);
   const [heldMs, setHeldMs] = useState(0);
   const [releases, setReleases] = useState(0);
+  const [completedHolds, setCompletedHolds] = useState(0);
   const [ending, setEnding] = useState<Ending | null>(null);
   const [delivery, setDelivery] = useState<"idle" | "sending" | "done" | "local">("idle");
 
@@ -118,7 +119,7 @@ export default function HellApp() {
   }, [enableSound]);
 
   const finish = useCallback(() => {
-    const result = pickEnding(heldMs / 1000, releases);
+    const result = pickEnding(heldMs / 1000, releases, completedHolds);
     setEnding(result);
     setStage("end");
     judgmentToll();
@@ -135,19 +136,20 @@ export default function HellApp() {
     fetch("/api/miniapp", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ initData: data, heldMs, releases }),
+      body: JSON.stringify({ initData: data, heldMs, releases, completed: completedHolds }),
     })
       .then((r) => r.json())
       .then((j: { ok?: boolean; delivered?: boolean }) =>
         setDelivery(j.ok && j.delivered ? "done" : "local"),
       )
       .catch(() => setDelivery("local"));
-  }, [heldMs, releases]);
+  }, [heldMs, releases, completedHolds]);
 
   const restart = useCallback(() => {
     haptic("light");
     setHeldMs(0);
     setReleases(0);
+    setCompletedHolds(0);
     setEnding(null);
     setDelivery("idle");
     setActive(0);
@@ -240,7 +242,8 @@ export default function HellApp() {
                   whisperSweep={() => heartbeatPulse(0.9)}
                   onResolved={(completed, ms) => {
                     if (completed) {
-                      setHeldMs((v) => Math.max(v, ms));
+                      setHeldMs((v) => v + ms);
+                      setCompletedHolds((v) => v + 1);
                       thump(0.8);
                     } else {
                       setReleases((v) => v + 1);

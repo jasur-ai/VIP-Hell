@@ -5,7 +5,7 @@ import { pickEnding } from "@/lib/story";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Body = { initData?: string; heldMs?: number; releases?: number };
+type Body = { initData?: string; heldMs?: number; releases?: number; completed?: number };
 
 /**
  * The story has no score and no choices — only how long the reader kept the
@@ -33,7 +33,8 @@ export async function POST(request: Request) {
 
   const heldMs = Math.max(0, Math.min(120_000, Number(body.heldMs ?? 0) || 0));
   const releases = Math.max(0, Math.min(200, Number(body.releases ?? 0) || 0));
-  const ending = pickEnding(heldMs, releases);
+  const completed = Math.max(0, Math.min(10, Number(body.completed ?? 0) || 0));
+  const ending = pickEnding(heldMs / 1000, releases, completed);
 
   const delivered = verified.user?.id
     ? await tg("sendMessage", {
