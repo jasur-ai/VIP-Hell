@@ -1,7 +1,7 @@
 /**
  * VIP HELL — sound engine.
- * Barcha tovushlar WebAudio bilan sintetlanadi (tashqi fayl yo'q, tez yuklanadi).
- * Emotion: past drone + yurak urishi + shivirlash + eshik + qadamlar.
+ * Every sound is synthesised with WebAudio: no audio files, nothing to download.
+ * Low drone + heartbeat + whisper sweep + door + footsteps + bell.
  */
 
 type Ctx = AudioContext;
@@ -36,7 +36,7 @@ function noise(context: Ctx): AudioBuffer {
   return buffer;
 }
 
-/** Kichik reverb — xona hissi uchun. */
+/** Small convolution reverb — the sense of a room. */
 function reverb(context: Ctx): ConvolverNode {
   const seconds = 2.6;
   const len = Math.floor(context.sampleRate * seconds);
@@ -66,7 +66,7 @@ export function startAmbience(volume = 0.22) {
   wet.gain.value = 0.38;
   wet.connect(conv).connect(master);
 
-  // --- past drone (uch qatlam, asta-sekin "nafas oladi")
+  // --- low drone: three layers, breathing slowly
   const layers: Array<[number, OscillatorType, number, number]> = [
     [41.2, "sine", 0.3, 0.045],
     [61.74, "sine", 0.18, 0.071],
@@ -104,7 +104,7 @@ export function startAmbience(volume = 0.22) {
     });
   }
 
-  // --- havo / statik shovqin
+  // --- air / static
   const air = context.createBufferSource();
   air.buffer = noise(context);
   air.loop = true;
@@ -164,7 +164,7 @@ export function setIntensity(value: number) {
   intensity = Math.max(0.1, Math.min(1, value));
 }
 
-/** Ikki zarbali yurak urishi — qorquvning asosiy "metronomi". */
+/** Two-beat heartbeat — the metronome of the whole experience. */
 function heartbeat(strength = intensity) {
   const context = ctx;
   if (!context || !master) return;
@@ -197,7 +197,7 @@ function scheduleHeart() {
   heartTimer = setTimeout(tick, 900) as unknown as ReturnType<typeof setInterval>;
 }
 
-/** Filtrdan o'tuvchi "shivirlash" — javob berganda. */
+/** A filtered whisper sweep — plays when the hotel answers. */
 export function whisperSweep(strength = 0.55) {
   const context = ctx;
   if (!context || !master) return;
@@ -227,7 +227,7 @@ export function whisperSweep(strength = 0.55) {
   src.stop(now + 1.45);
 }
 
-/** "Eshik ochilishi" — past shitirlash + skrip. */
+/** A door creak — the moment the reader steps inside. */
 export function doorCreak() {
   const context = ctx;
   if (!context || !master) return;
@@ -254,7 +254,7 @@ export function doorCreak() {
   osc.stop(now + 2);
 }
 
-/** Qadam tovushi — koridor uchun. */
+/** Footsteps for the corridor transitions. */
 export function footsteps(count = 3) {
   const context = ctx;
   if (!context || !master) return;
@@ -282,7 +282,7 @@ export function footsteps(count = 3) {
   }
 }
 
-/** Hukm paytida — past "gong" + uzoq aks-sado. */
+/** A low bell with a long tail — the ending. */
 export function judgmentToll() {
   const context = ctx;
   if (!context || !master) return;
@@ -303,7 +303,7 @@ export function judgmentToll() {
   });
 }
 
-/** Tanlov bosilganda — qisqa zarba. */
+/** A soft hit when a choice is taken. */
 export function thump(strength = 0.7) {
   const context = ctx;
   if (!context || !master) return;

@@ -49,7 +49,7 @@ export function verifyInitData(initData: string): { ok: boolean; user?: TgUser; 
 
 export async function tg<T = unknown>(method: string, payload: Record<string, unknown>): Promise<T | null> {
   if (!BOT_TOKEN) {
-    console.error("BOT_TOKEN yo'q — Telegram chaqiruvi o'tkazib yuborildi.");
+    console.error("BOT_TOKEN missing — Telegram call skipped.");
     return null;
   }
   try {
@@ -61,19 +61,19 @@ export async function tg<T = unknown>(method: string, payload: Record<string, un
     });
     const json = (await res.json()) as { ok: boolean; result?: T; description?: string };
     if (!json.ok) {
-      console.error(`Telegram ${method} xato:`, json.description);
+      console.error(`Telegram ${method} error:`, json.description);
       return null;
     }
     return json.result ?? null;
   } catch (error) {
-    console.error(`Telegram ${method} tarmoq xatosi:`, error);
+    console.error(`Telegram ${method} network error:`, error);
     return null;
   }
 }
 
 export function mention(user: TgUser | undefined): string {
   const name = user?.first_name?.trim();
-  return name ? escapeHtml(name) : "mehmon";
+  return name ? escapeHtml(name) : "guest";
 }
 
 export function escapeHtml(value: string): string {
