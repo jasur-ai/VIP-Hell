@@ -1,93 +1,82 @@
 import { NextResponse } from "next/server";
 import { APP_URL, BOT_TOKEN, escapeHtml, tg, verifyInitData } from "@/lib/telegram";
-import { pickVerdict, SCENES, verdictToText, type Trait } from "@/lib/story";
+import { EMPTY_SCORES, TONES, pickEnding, type Scores } from "@/lib/story";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Body = {
   initData?: string;
-  scores?: Partial<Record<Trait, number>>;
-  choices?: string[];
+  scores?: Partial<Scores>;
+  choiceIds?: string[];
 };
 
-const EMPTY: Record<Trait, number> = { witness: 0, guest: 0, runner: 0, host: 0, hunger: 0 };
-
-/** initData imzosini tekshiradi va sessiya uchun mehmon ma'lumotini qaytaradi. */
+/** Verifies Telegram initData, then sends the reader's letter to their chat. */
 export async function POST(request: Request) {
   let body: Body;
   try {
     body = (await request.json()) as Body;
   } catch {
-    return NextResponse.json({ ok: false, error: "noto'g'ri so'rov" }, { status: 400 });
+    return NextResponse.json({ ok: false, error: "invalid body" }, { status: 400 });
   }
 
-  const verdict = verifyInitData(body.initData ?? "");
-  if (!verdict.ok) {
+  const verified = verifyInitData(body.initData ?? "");
+  if (!verified.ok) {
     return NextResponse.json(
       {
         ok: false,
-        error: "initData tasdiqlanmadi",
-        hint: "Mini App'ni Telegram ichidan oching yoki BOT_TOKEN sozlanganini tekshiring.",
+        error: "initData could not be verified",
+        hint: "Open this from inside Telegram, or check that BOT_TOKEN is set on the server.",
       },
       { status: 401 },
     );
   }
 
-  const scores = { ...EMPTY };
-  for (const key of Object.keys(EMPTY) as Trait[]) {
-    const value = Number(body.scores?.[key] ?? 0);
-    scores[key] = Number.isFinite(value) ? Math.max(0, Math.min(99, Math.round(value))) : 0;
+  const scores: Scores = { ...EMPTY_SCORES };
+  for (const tone of TONES) {
+    const value = Number(body.scores?.[tone] ?? 0);
+    scores[tone] = Number.isFinite(value) ? Math.max(0, Math.min(99, Math.round(value))) : 0;
   }
 
-  const result = pickVerdict(scores);
-  const answered = Array.isArray(body.choices) ? body.choices.slice(0, SCENES.length) : [];
-
-  if (verdict.user?.id) {
-    const path = answered.length
-      ? answered
-          .map((id, index) => {
-            const scene = SCENES[index];
-            const choice = scene?.choices.find((c) => c.id === id);
-            return `${index + 1}. ${scene?.title ?? "?"} — ${choice?.label ?? "?"}`;
-          })
-          .join("\n")
-      : "—";
-
-    await tg("sendMessage", {
-      chat_id: verdict.user.id,
-      parse_mode: "HTML",
-      disable_web_page_preview: true,
-      text: `🩸 <b>HUKM TAYYOR</b>\n\n<b>XONA ${result.number} — ${result.title}</b>\n<i>${escapeHtml(result.epithet)}</i>\n\n${result.reading
-        .map((line) => escapeHtml(line))
-        .join("\n\n")}\n\n${escapeHtml(result.epilogue)}\n\n<b>Sizning yo'lingiz</b>\n${escapeHtml(path)}\n\n<b>Kalit</b>: ${escapeHtml(
-        verdictToText(result),
-      )
-        .slice(0, 0)}<code>${escapeHtml(result.key)}</code>`,
-      reply_markup: {
-        inline_keyboard: [[{ text: "🚪 Yana kirish", web_app: { url: `${APP_URL}/` } }]],
-      },
-    });
-  }
+  const ending = pickEnding(scores);
+  const delivered = verified.user?.id
+    ? await tg("sendMessage", {
+        chat_id: verified.user.id,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        text: [
+          "🕯 <b>The hotel left a letter for you.</b>",
+          "",
+          `<b>${escapeHtml(ending.title)}</b>`,
+          `<i>${escapeHtml(ending.subtitle)}</i>`,
+          "",
+          ...ending.body.map((p) => escapeHtml(p)),
+          "",
+          `<i>${escapeHtml(ending.signoff)}</i>`,
+        ].join("\n"),
+        reply_markup: {
+          inline_keyboard: [[{ text: "🚪 Check in again", web_app: { url: `${APP_URL}/` } }]],
+        },
+      })
+    : null;
 
   return NextResponse.json({
     ok: true,
     verified: true,
-    user: verdict.user
-      ? { id: verdict.user.id, first_name: verdict.user.first_name ?? null }
-      : null,
-    verdict: {
-      number: result.number,
-      title: result.title,
-      epithet: result.epithet,
-      reading: result.reading,
-      epilogue: result.epilogue,
-      key: result.key,
-    },
+    delivered: Boolean(delivered),
     botReady: Boolean(BOT_TOKEN),
+    user: verified.user ? { id: verified.user.id, first_name: verified.user.first_name ?? null } : null,
+    ending: {
+      key: ending.key,
+      number: ending.number,
+      title: ending.title,
+      subtitle: ending.subtitle,
+      body: ending.body,
+      signoff: ending.signoff,
+    },
   });
 }
 
 export async function GET() {
-  return NextResponse.json({ ok: true, message: "POST initData bilan yuboring" });
+  return NextResponse.json({ ok: true, message: "POST initData + scores" });
 }

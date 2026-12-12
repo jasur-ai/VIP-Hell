@@ -1,104 +1,158 @@
-/** WebAudio orqali dahshat muhiti — tashqi audio fayl kerak emas. */
+/**
+ * VIP HELL — sound engine.
+ * Barcha tovushlar WebAudio bilan sintetlanadi (tashqi fayl yo'q, tez yuklanadi).
+ * Emotion: past drone + yurak urishi + shivirlash + eshik + qadamlar.
+ */
 
-type Ctx = AudioContext & { _vipHell?: boolean };
+type Ctx = AudioContext;
 
 let ctx: Ctx | null = null;
 let master: GainNode | null = null;
-let droneNodes: OscillatorNode[] = [];
-let noiseSource: AudioBufferSourceNode | null = null;
+let wet: GainNode | null = null;
+let droneStops: Array<() => void> = [];
+let noiseBufferCache: AudioBuffer | null = null;
 let running = false;
+let heartTimer: ReturnType<typeof setInterval> | null = null;
+let intensity = 0.35;
 
-function getCtx(): Ctx | null {
+function AC(): Ctx | null {
   if (typeof window === "undefined") return null;
   if (ctx) return ctx;
-  const AC =
+  const Ctor =
     window.AudioContext ??
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AC) return null;
-  ctx = new AC() as Ctx;
+  if (!Ctor) return null;
+  ctx = new Ctor();
   return ctx;
 }
 
-function noiseBuffer(context: AudioContext): AudioBuffer {
-  const length = context.sampleRate * 4;
-  const buffer = context.createBuffer(1, length, context.sampleRate);
+function noise(context: Ctx): AudioBuffer {
+  if (noiseBufferCache) return noiseBufferCache;
+  const len = Math.floor(context.sampleRate * 4);
+  const buffer = context.createBuffer(1, len, context.sampleRate);
   const data = buffer.getChannelData(0);
-  for (let i = 0; i < length; i += 1) data[i] = Math.random() * 2 - 1;
+  for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
+  noiseBufferCache = buffer;
   return buffer;
 }
 
-export function startAmbience(volume = 0.16) {
-  const context = getCtx();
+/** Kichik reverb — xona hissi uchun. */
+function reverb(context: Ctx): ConvolverNode {
+  const seconds = 2.6;
+  const len = Math.floor(context.sampleRate * seconds);
+  const impulse = context.createBuffer(2, len, context.sampleRate);
+  for (let ch = 0; ch < 2; ch += 1) {
+    const data = impulse.getChannelData(ch);
+    for (let i = 0; i < len; i += 1) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+    }
+  }
+  const conv = context.createConvolver();
+  conv.buffer = impulse;
+  return conv;
+}
+
+export function startAmbience(volume = 0.22) {
+  const context = AC();
   if (!context || running) return;
   void context.resume();
 
   master = context.createGain();
   master.gain.value = 0;
   master.connect(context.destination);
-  master.gain.linearRampToValueAtTime(volume, context.currentTime + 3.5);
 
-  // past chastotali drone
-  const freqs = [55, 82.41, 110.5];
-  droneNodes = freqs.map((f, index) => {
+  const conv = reverb(context);
+  wet = context.createGain();
+  wet.gain.value = 0.38;
+  wet.connect(conv).connect(master);
+
+  // --- past drone (uch qatlam, asta-sekin "nafas oladi")
+  const layers: Array<[number, OscillatorType, number, number]> = [
+    [41.2, "sine", 0.3, 0.045],
+    [61.74, "sine", 0.18, 0.071],
+    [110.5, "triangle", 0.06, 0.11],
+  ];
+  for (const [freq, type, gainValue, lfoRate] of layers) {
     const osc = context.createOscillator();
-    osc.type = index === 2 ? "triangle" : "sine";
-    osc.frequency.value = f;
+    osc.type = type;
+    osc.frequency.value = freq;
+
     const gain = context.createGain();
-    gain.gain.value = index === 2 ? 0.08 : 0.22;
+    gain.gain.value = gainValue;
 
     const lfo = context.createOscillator();
-    lfo.frequency.value = 0.06 + index * 0.031;
+    lfo.frequency.value = lfoRate;
     const lfoGain = context.createGain();
-    lfoGain.gain.value = 1.4 + index;
-    lfo.connect(lfoGain).connect(osc.frequency);
-    lfo.start();
+    lfoGain.gain.value = 0.9;
+    lfo.connect(lfoGain).connect(gain.gain);
 
-    osc.connect(gain).connect(master!);
+    osc.connect(gain);
+    gain.connect(master);
+    const send = context.createGain();
+    send.gain.value = 0.32;
+    gain.connect(send).connect(wet);
+
     osc.start();
-    return osc;
+    lfo.start();
+    droneStops.push(() => {
+      try {
+        osc.stop();
+        lfo.stop();
+      } catch {
+        /* noop */
+      }
+    });
+  }
+
+  // --- havo / statik shovqin
+  const air = context.createBufferSource();
+  air.buffer = noise(context);
+  air.loop = true;
+  const airFilter = context.createBiquadFilter();
+  airFilter.type = "bandpass";
+  airFilter.frequency.value = 320;
+  airFilter.Q.value = 0.6;
+  const airGain = context.createGain();
+  airGain.gain.value = 0.16;
+  air.connect(airFilter).connect(airGain).connect(master);
+  air.start();
+  droneStops.push(() => {
+    try {
+      air.stop();
+    } catch {
+      /* noop */
+    }
   });
 
-  // havo shovqini
-  const noise = context.createBufferSource();
-  noise.buffer = noiseBuffer(context);
-  noise.loop = true;
-  const filter = context.createBiquadFilter();
-  filter.type = "bandpass";
-  filter.frequency.value = 420;
-  filter.Q.value = 0.7;
-  const noiseGain = context.createGain();
-  noiseGain.gain.value = 0.22;
-  noise.connect(filter).connect(noiseGain).connect(master);
-  noise.start();
-  noiseSource = noise;
-
+  master.gain.setValueAtTime(0, context.currentTime);
+  master.gain.linearRampToValueAtTime(volume, context.currentTime + 2.4);
   running = true;
+  scheduleHeart();
 }
 
 export function stopAmbience() {
-  if (!ctx || !master) return;
   const context = ctx;
-  master.gain.cancelScheduledValues(context.currentTime);
-  master.gain.linearRampToValueAtTime(0, context.currentTime + 0.8);
-  const currentMaster = master;
+  if (!context || !master) return;
+  if (heartTimer) {
+    clearInterval(heartTimer);
+    heartTimer = null;
+  }
+  const m = master;
+  m.gain.cancelScheduledValues(context.currentTime);
+  m.gain.setValueAtTime(m.gain.value, context.currentTime);
+  m.gain.linearRampToValueAtTime(0, context.currentTime + 0.6);
+  const stops = droneStops;
+  droneStops = [];
   setTimeout(() => {
-    droneNodes.forEach((n) => {
-      try {
-        n.stop();
-      } catch {
-        /* allaqachon to'xtagan */
-      }
-    });
+    stops.forEach((fn) => fn());
     try {
-      noiseSource?.stop();
+      m.disconnect();
     } catch {
-      /* allaqachon to'xtagan */
+      /* noop */
     }
-    currentMaster.disconnect();
-  }, 900);
-  droneNodes = [];
-  noiseSource = null;
+  }, 700);
   master = null;
+  wet = null;
   running = false;
 }
 
@@ -106,47 +160,163 @@ export function isRunning() {
   return running;
 }
 
-/** Yurak urishi — javob berganda. */
-export function thump(strength = 0.5) {
+export function setIntensity(value: number) {
+  intensity = Math.max(0.1, Math.min(1, value));
+}
+
+/** Ikki zarbali yurak urishi — qorquvning asosiy "metronomi". */
+function heartbeat(strength = intensity) {
   const context = ctx;
-  if (!context || !master || !running) return;
+  if (!context || !master) return;
+  const now = context.currentTime;
+  const beat = (offset: number, amp: number) => {
+    const osc = context.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(64, now + offset);
+    osc.frequency.exponentialRampToValueAtTime(34, now + offset + 0.16);
+    const g = context.createGain();
+    g.gain.setValueAtTime(0, now + offset);
+    g.gain.linearRampToValueAtTime(amp, now + offset + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + offset + 0.34);
+    osc.connect(g).connect(master!);
+    osc.start(now + offset);
+    osc.stop(now + offset + 0.4);
+  };
+  beat(0, 0.42 * strength);
+  beat(0.19, 0.3 * strength);
+}
+
+function scheduleHeart() {
+  if (heartTimer) clearInterval(heartTimer);
+  const tick = () => {
+    if (!running) return;
+    heartbeat(intensity);
+    const delay = 1250 - intensity * 520 + Math.random() * 140;
+    heartTimer = setTimeout(tick, delay) as unknown as ReturnType<typeof setInterval>;
+  };
+  heartTimer = setTimeout(tick, 900) as unknown as ReturnType<typeof setInterval>;
+}
+
+/** Filtrdan o'tuvchi "shivirlash" — javob berganda. */
+export function whisperSweep(strength = 0.55) {
+  const context = ctx;
+  if (!context || !master) return;
+  const now = context.currentTime;
+  const src = context.createBufferSource();
+  src.buffer = noise(context);
+
+  const bp = context.createBiquadFilter();
+  bp.type = "bandpass";
+  bp.Q.value = 9;
+  bp.frequency.setValueAtTime(2400, now);
+  bp.frequency.exponentialRampToValueAtTime(340, now + 1.2);
+
+  const hp = context.createBiquadFilter();
+  hp.type = "highpass";
+  hp.frequency.value = 180;
+
+  const g = context.createGain();
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.linearRampToValueAtTime(0.3 * strength, now + 0.1);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 1.35);
+
+  src.connect(hp).connect(bp).connect(g);
+  g.connect(master);
+  if (wet) g.connect(wet);
+  src.start(now);
+  src.stop(now + 1.45);
+}
+
+/** "Eshik ochilishi" — past shitirlash + skrip. */
+export function doorCreak() {
+  const context = ctx;
+  if (!context || !master) return;
   const now = context.currentTime;
 
   const osc = context.createOscillator();
-  osc.type = "sine";
-  osc.frequency.setValueAtTime(58, now);
-  osc.frequency.exponentialRampToValueAtTime(32, now + 0.22);
+  osc.type = "sawtooth";
+  osc.frequency.setValueAtTime(88, now);
+  osc.frequency.linearRampToValueAtTime(132, now + 1.6);
 
-  const gain = context.createGain();
-  gain.gain.setValueAtTime(0, now);
-  gain.gain.linearRampToValueAtTime(0.5 * strength, now + 0.02);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+  const filter = context.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(520, now);
+  filter.frequency.linearRampToValueAtTime(220, now + 1.6);
+  filter.Q.value = 6;
 
-  osc.connect(gain).connect(master);
+  const g = context.createGain();
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.linearRampToValueAtTime(0.07, now + 0.8);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 1.9);
+
+  osc.connect(filter).connect(g).connect(master);
   osc.start(now);
-  osc.stop(now + 0.45);
+  osc.stop(now + 2);
 }
 
-/** Dahshatli "shivirlash" — filtrdan o'tgan shovqin portlashi. */
-export function whisperSweep() {
+/** Qadam tovushi — koridor uchun. */
+export function footsteps(count = 3) {
   const context = ctx;
-  if (!context || !master || !running) return;
+  if (!context || !master) return;
   const now = context.currentTime;
+  for (let i = 0; i < count; i += 1) {
+    const offset = i * 0.52;
+    const src = context.createBufferSource();
+    src.buffer = noise(context);
+    src.playbackRate.value = 0.8 + Math.random() * 0.3;
 
-  const src = context.createBufferSource();
-  src.buffer = noiseBuffer(context);
-  const filter = context.createBiquadFilter();
-  filter.type = "bandpass";
-  filter.Q.value = 6;
-  filter.frequency.setValueAtTime(1600, now);
-  filter.frequency.exponentialRampToValueAtTime(280, now + 1.1);
+    const lp = context.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 380;
 
-  const gain = context.createGain();
-  gain.gain.setValueAtTime(0, now);
-  gain.gain.linearRampToValueAtTime(0.32, now + 0.12);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 1.3);
+    const g = context.createGain();
+    g.gain.setValueAtTime(0.0001, now + offset);
+    g.gain.linearRampToValueAtTime(0.16, now + offset + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.24);
 
-  src.connect(filter).connect(gain).connect(master);
-  src.start(now);
-  src.stop(now + 1.4);
+    src.connect(lp).connect(g);
+    g.connect(master);
+    if (wet) g.connect(wet);
+    src.start(now + offset);
+    src.stop(now + offset + 0.3);
+  }
+}
+
+/** Hukm paytida — past "gong" + uzoq aks-sado. */
+export function judgmentToll() {
+  const context = ctx;
+  if (!context || !master) return;
+  const now = context.currentTime;
+  [55, 82.4, 110, 164.8].forEach((freq, i) => {
+    const osc = context.createOscillator();
+    osc.type = i > 1 ? "triangle" : "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    const g = context.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.12 / (i + 1), now + 0.05 + i * 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 4.2);
+    osc.connect(g);
+    g.connect(master!);
+    if (wet) g.connect(wet);
+    osc.start(now);
+    osc.stop(now + 4.4);
+  });
+}
+
+/** Tanlov bosilganda — qisqa zarba. */
+export function thump(strength = 0.7) {
+  const context = ctx;
+  if (!context || !master) return;
+  const now = context.currentTime;
+  const osc = context.createOscillator();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(70, now);
+  osc.frequency.exponentialRampToValueAtTime(30, now + 0.25);
+  const g = context.createGain();
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.linearRampToValueAtTime(0.5 * strength, now + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+  osc.connect(g).connect(master);
+  osc.start(now);
+  osc.stop(now + 0.5);
 }

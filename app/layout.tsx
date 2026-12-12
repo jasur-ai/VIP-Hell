@@ -3,17 +3,19 @@ import Script from "next/script";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "VIP HELL — mehmonxona",
+  title: "VIP HELL — hotel room 404",
   description:
-    "Olti xona, oltita savol va bitta hukm. Telegram horror mini app. Hissiy dahshat tajribasi.",
+    "In 1998 a boy checked into room 404 and never checked out. A short emotional horror story told in photographs.",
   applicationName: "VIP HELL",
-  other: {
-    "telegram-mini-app": "true",
+  openGraph: {
+    title: "VIP HELL — hotel room 404",
+    description: "A short horror story told in photographs. Eight pages, three decisions, one letter.",
+    images: ["/images/gate.jpg"],
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#06050a",
+  themeColor: "#070609",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -23,7 +25,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="uz">
+    <html lang="en">
       <head>
         <Script src="https://telegram.org/js/telegram-web-app.js" strategy="beforeInteractive" />
       </head>

@@ -11,7 +11,6 @@ export type TelegramWebApp = {
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
   disableVerticalSwipes?: () => void;
-  enableClosingConfirmation?: () => void;
   HapticFeedback?: {
     impactOccurred?: (style: "light" | "medium" | "heavy" | "rigid" | "soft") => void;
     notificationOccurred?: (type: "error" | "success" | "warning") => void;
@@ -21,10 +20,8 @@ export type TelegramWebApp = {
     show: () => void;
     hide: () => void;
     onClick: (cb: () => void) => void;
-    offClick: (cb: () => void) => void;
   };
   openTelegramLink?: (url: string) => void;
-  shareToStory?: (mediaUrl: string, params?: Record<string, unknown>) => void;
 };
 
 declare global {
@@ -50,13 +47,17 @@ export function vibrate(pattern: number | number[]) {
   try {
     navigator.vibrate?.(pattern);
   } catch {
-    /* qo'llab-quvvatlanmaydi */
+    /* not supported */
   }
 }
 
-export function shareVerdict(text: string) {
+export function shareText(text: string) {
   const wa = getWebApp();
-  const url = "https://t.me/share/url?url=" + encodeURIComponent("https://t.me/viphellbot") + "&text=" + encodeURIComponent(text);
+  const url =
+    "https://t.me/share/url?url=" +
+    encodeURIComponent("https://t.me/viphellbot") +
+    "&text=" +
+    encodeURIComponent(text);
   if (wa?.openTelegramLink) wa.openTelegramLink(url);
   else if (typeof window !== "undefined") window.open(url, "_blank", "noopener");
 }

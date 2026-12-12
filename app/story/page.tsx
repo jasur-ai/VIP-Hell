@@ -4,19 +4,19 @@ import { Backdrop, Grain } from "@/components/Chrome";
 import { WHISPERS } from "@/lib/story";
 
 export const metadata: Metadata = {
-  title: "Arxiv — VIP HELL qoidalari",
-  description: "Mehmonxona qoidalari va arxivdagi shivirlashlar.",
+  title: "VIP HELL — The House Rules",
+  description: "The house rules of a hotel that was demolished in 2004.",
 };
 
 const RULES = [
-  "Liftdan foydalanmang. U sizni qavatlar orqali emas, xotiralar orqali olib yuradi.",
-  "Qabulxona daftariga ismingizni yozmang — u allaqachon yozilgan.",
-  "404-xona eshigini taqillatib ochmang. Ochilguncha kuting.",
-  "Ko'zguga orqangizni o'girmang. U sizdan kechikadi, lekin kechirmaydi.",
-  "Koridorda kimnidir ko'rsangiz — u sizni birinchi ko'rgan.",
-  "VIP zalda bo'sh stulga o'tirmang. U kim uchun bo'sh — buni hech kim bilmaydi.",
-  "Savolga yolg'on javob bermang. Mehmonxonada yolg'on hidlanadi.",
-  "Chiqish eshigini qidirmang. Chiqish degan narsa bu yerda faqat yozuv.",
+  "Do not take the elevator. It will take you up, but not to a floor.",
+  "Never write your name in the guest book. It is already written.",
+  "Do not knock on 404. Wait until it opens.",
+  "Never turn your back on a mirror. It is one second behind you, and it is patient.",
+  "If you meet someone in the corridor, they saw you first.",
+  "Do not sit in the empty chair at dinner. Nobody knows who it is for.",
+  "Never lie in this building. Lies can be smelled here.",
+  "Do not look for the exit. In this hotel, EXIT is only a word.",
 ];
 
 export default function StoryPage() {
@@ -26,47 +26,47 @@ export default function StoryPage() {
       <div className="shade" aria-hidden />
       <Grain />
       <div className="wrap">
-        <section className="verdict">
-          <span className="hallmark">VIP HELL · arxiv</span>
-          <h1 className="verdict-title">Qoidalar</h1>
-          <p className="verdict-epithet">Mehmonxonada 8 ta qoida bor. Ularni hamma biladi. Hech kim amal qilmaydi.</p>
-          <div className="rule" />
-          <div className="reading">
-            {RULES.map((rule, i) => (
-              <p key={rule}>
-                <span style={{ color: "var(--blood)", fontFamily: "var(--ui)", fontSize: 11, letterSpacing: "0.2em", marginRight: 10 }}>
-                  0{i + 1}
-                </span>
-                {rule}
-              </p>
-            ))}
-          </div>
+        <section className="page">
+          <p className="kicker">VIP HELL · archive</p>
+          <h1>The House Rules</h1>
+          <p>
+            There are eight rules. Everyone knows them. Nobody follows them. The hotel keeps this page open
+            anyway, the way a person keeps a light on in a room nobody uses.
+          </p>
 
           <div className="rule" />
-          <h2 className="scene-title" style={{ fontSize: 28 }}>
-            Arxivdagi shivirlashlar
-          </h2>
-          <div className="reading">
-            {WHISPERS.slice(0, 4).map((w) => (
-              <p key={w.title} className="epilogue">
-                <b style={{ color: "var(--bone)", fontStyle: "normal" }}>{w.title}.</b> {w.text}
-              </p>
-            ))}
-          </div>
 
-          <div className="actions">
-            <Link className="action primary" href="/" style={{ textAlign: "center", textDecoration: "none", display: "block" }}>
-              Eshikni ochish
+          {RULES.map((rule, i) => (
+            <p key={rule}>
+              <span className="num">0{i + 1}</span>
+              {rule}
+            </p>
+          ))}
+
+          <div className="rule" />
+
+          <h2>Whispers</h2>
+          {WHISPERS.slice(0, 3).map((w) => (
+            <p key={w.title}>
+              <strong style={{ color: "var(--ink)" }}>{w.title}.</strong> {w.text}
+            </p>
+          ))}
+
+          <div className="story-actions" style={{ marginTop: 18 }}>
+            <Link className="primary" href="/" style={{ textAlign: "center", textDecoration: "none", display: "block" }}>
+              Open the door
             </Link>
             <a
-              className="action"
+              className="ghost"
               href="https://t.me/viphellbot"
               style={{ textAlign: "center", textDecoration: "none", display: "block" }}
             >
-              Telegram'da ochish
+              Open in Telegram
             </a>
           </div>
-          <p className="note">Barcha matnlar badiiy. Hech qanday real voqea yoki shaxs tasvirlanmagan.</p>
+          <p className="fineprint">
+            Fiction. No real people or events are described. The house rules are a story, not advice.
+          </p>
         </section>
       </div>
     </>
