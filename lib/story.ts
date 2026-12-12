@@ -205,9 +205,11 @@ export const ENDINGS: Record<"held" | "letgo", Ending> = {
   },
 };
 
-export function pickEnding(holdSeconds: number, releases: number): Ending {
-  const held = holdSeconds >= 6 && releases <= 3;
-  return held ? ENDINGS.held : ENDINGS.letgo;
+export function pickEnding(holdSeconds: number, releases: number, completed: number): Ending {
+  // Two holds exist in the night. Finishing both is the only thing that counts —
+  // a high total that was paid for in failed attempts is not the same as staying.
+  const stayed = completed >= 2 && releases <= 2;
+  return stayed ? ENDINGS.held : ENDINGS.letgo;
 }
 
 /** Telegram bot openings — short, one image, no buttons to solve. */
