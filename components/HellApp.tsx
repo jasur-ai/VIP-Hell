@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ACTS, pickEnding, type Ending } from "@/lib/story";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BEATS, pickEnding, type Ending } from "@/lib/story";
 import { getWebApp, haptic, notify, shareText, vibrate } from "@/lib/telegram-web";
 import {
   doorCreak,
-  footsteps,
   heartbeatPulse,
   isRunning,
   judgmentToll,
@@ -15,34 +14,48 @@ import {
   thump,
 } from "@/lib/audio";
 import { Grain, useTelegramChrome } from "@/components/Chrome";
-import HoldLight from "@/components/HoldLight";
-import ColdOpen from "@/components/ColdOpen";
 
-type Stage = "open" | "story" | "end";
+type Phase = "tap" | "play" | "end";
 
+/**
+ * One screen. One line at a time. Tap anywhere to continue.
+ * No scroll, no reading ahead, no choices to solve.
+ */
 export default function HellApp() {
   const { inTelegram } = useTelegramChrome();
 
-  const [stage, setStage] = useState<Stage>("open");
-  const [active, setActive] = useState(0);
+  const [phase, setPhase] = useState<Phase>("tap");
+  const [beatIndex, setBeatIndex] = useState(0);
+  const [lineIndex, setLineIndex] = useState(0);
   const [sound, setSound] = useState(false);
-  const [heldMs, setHeldMs] = useState(0);
-  const [releases, setReleases] = useState(0);
-  const [completedHolds, setCompletedHolds] = useState(0);
+  const [held, setHeld] = useState(false);
+  const [slipped, setSlipped] = useState(0);
+  const [completed, setCompleted] = useState(0);
   const [ending, setEnding] = useState<Ending | null>(null);
-  const [delivery, setDelivery] = useState<"idle" | "sending" | "done" | "local">("idle");
+  const [delivery, setDelivery] = useState<"idle" | "sent" | "local">("idle");
 
-  const sectionRefs = useRef<Array<HTMLElement | null>>([]);
-  const frameRefs = useRef<Array<HTMLDivElement | null>>([]);
+  /* hold state */
+  const [holding, setHolding] = useState(false);
+  const [holdProgress, setHoldProgress] = useState(0);
+  const [holdNote, setHoldNote] = useState("");
+  const holdMs = useRef(0);
+  const frame = useRef<number | null>(null);
+  const lastT = useRef(0);
+  const doneRef = useRef(false);
   const initData = useRef("");
+
+  const beat = BEATS[Math.min(beatIndex, BEATS.length - 1)];
+  const total = BEATS.length;
 
   useEffect(() => {
     initData.current = getWebApp()?.initData ?? "";
   }, []);
 
+  /* ---------- sound ---------- */
+
   const enableSound = useCallback(() => {
     if (isRunning()) return;
-    startAmbience(0.24);
+    startAmbience(0.22);
     setSound(true);
   }, []);
 
@@ -52,7 +65,7 @@ export default function HellApp() {
       setSound(false);
       return;
     }
-    startAmbience(0.24);
+    startAmbience(0.22);
     setSound(true);
   }, []);
 
@@ -62,242 +75,278 @@ export default function HellApp() {
     };
   }, []);
 
-  /* ---------------- scroll tracking ---------------- */
-
   useEffect(() => {
-    if (stage !== "story") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-        if (!visible) return;
-        const index = Number((visible.target as HTMLElement).dataset.index ?? 0);
-        setActive(index);
-        setTension(0.25 + (index / ACTS.length) * 0.75);
-      },
-      { threshold: [0.3, 0.55, 0.8], rootMargin: "-12% 0px -12% 0px" },
-    );
-    sectionRefs.current.forEach((el) => el && observer.observe(el));
-    return () => observer.disconnect();
-  }, [stage]);
+    if (phase === "play") setTension(0.2 + (beatIndex / total) * 0.8);
+  }, [beatIndex, phase, total]);
 
-  /* very slow parallax — felt, not seen */
-  useEffect(() => {
-    if (stage !== "story") return;
-    let raf = 0;
-    const loop = () => {
-      const vh = window.innerHeight;
-      frameRefs.current.forEach((el) => {
-        if (!el) return;
-        const rect = el.parentElement?.getBoundingClientRect();
-        if (!rect) return;
-        const offset = (rect.top + rect.height / 2 - vh / 2) / vh;
-        const shift = Math.max(-26, Math.min(26, offset * 26));
-        el.style.transform = `translate3d(0, ${shift.toFixed(2)}px, 0) scale(1.06)`;
-      });
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [stage]);
-
-  /* soft haptic as the story advances */
-  useEffect(() => {
-    if (stage !== "story" || active === 0) return;
-    haptic("light");
-    footsteps(2);
-  }, [active, stage]);
+  /* ---------- start ---------- */
 
   const begin = useCallback(() => {
     haptic("heavy");
     vibrate([40, 70, 40]);
     enableSound();
     doorCreak();
-    setStage("story");
-    window.scrollTo({ top: 0 });
+    setPhase("play");
+    setBeatIndex(0);
+    setLineIndex(1);
   }, [enableSound]);
 
-  const finish = useCallback(() => {
-    const result = pickEnding(heldMs / 1000, releases, completedHolds);
-    setEnding(result);
-    setStage("end");
-    judgmentToll();
-    vibrate([70, 100, 70, 100, 150]);
-    notify("success");
-    window.scrollTo({ top: 0 });
+  /* ---------- advance ---------- */
 
-    const data = initData.current || getWebApp()?.initData || "";
-    if (!data) {
-      setDelivery("local");
+  const advance = useCallback(() => {
+    haptic("light");
+
+    // more lines in this beat
+    if (lineIndex < beat.lines.length) {
+      setLineIndex((v) => v + 1);
       return;
     }
-    setDelivery("sending");
-    fetch("/api/miniapp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ initData: data, heldMs, releases, completed: completedHolds }),
-    })
-      .then((r) => r.json())
-      .then((j: { ok?: boolean; delivered?: boolean }) =>
-        setDelivery(j.ok && j.delivered ? "done" : "local"),
-      )
-      .catch(() => setDelivery("local"));
-  }, [heldMs, releases, completedHolds]);
+
+    // beat has a hold that has not been satisfied yet
+    if (beat.hold && !held) return;
+
+    if (beatIndex + 1 >= total) {
+      const result = pickEnding(completed, slipped);
+      setEnding(result);
+      setPhase("end");
+      judgmentToll();
+      vibrate([60, 90, 60, 90, 140]);
+      notify("success");
+
+      const data = initData.current || getWebApp()?.initData || "";
+      if (!data) {
+        setDelivery("local");
+      } else {
+        fetch("/api/miniapp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ initData: data, completed, slipped }),
+        })
+          .then((r) => r.json())
+          .then((j: { ok?: boolean; delivered?: boolean }) =>
+            setDelivery(j.ok && j.delivered ? "sent" : "local"),
+          )
+          .catch(() => setDelivery("local"));
+      }
+      return;
+    }
+
+    setBeatIndex((v) => v + 1);
+    setLineIndex(1);
+    setHeld(false);
+    holdMs.current = 0;
+    setHoldProgress(0);
+    setHoldNote("");
+    doneRef.current = false;
+  }, [beat, beatIndex, completed, slipped, held, lineIndex, total]);
+
+  /* ---------- hold ---------- */
+
+  const stopHold = useCallback(
+    (completedHold: boolean) => {
+      setHolding(false);
+      if (frame.current) {
+        cancelAnimationFrame(frame.current);
+        frame.current = null;
+      }
+      if (completedHold) return;
+      if (holdMs.current > 350 && !doneRef.current) {
+        setSlipped((v) => v + 1);
+        setHoldNote(beat.hold?.slipped ?? "");
+        holdMs.current = 0;
+        setHoldProgress(0);
+      }
+    },
+    [beat.hold],
+  );
+
+  const tick = useCallback(
+    (time: number) => {
+      if (!lastT.current) lastT.current = time;
+      const delta = time - lastT.current;
+      lastT.current = time;
+      holdMs.current += delta;
+
+      const target = Math.max(1, (beat.hold?.seconds ?? 4.5) * 1000);
+      const value = Math.min(1, holdMs.current / target);
+      setHoldProgress(value);
+
+      // rising heartbeat as the finger keeps the light alive
+      if (value > 0.3 && Math.random() < 0.12) heartbeatPulse(0.5);
+
+      if (value >= 1 && !doneRef.current) {
+        doneRef.current = true;
+        setHolding(false);
+        setHeld(true);
+        setCompleted((v) => v + 1);
+        setHoldNote(beat.hold?.done ?? "");
+        haptic("heavy");
+        vibrate([50, 80, 50]);
+        thump(0.85);
+        if (frame.current) cancelAnimationFrame(frame.current);
+        frame.current = null;
+        return;
+      }
+      frame.current = requestAnimationFrame(tick);
+    },
+    [beat.hold],
+  );
+
+  const startHold = useCallback(() => {
+    if (held) return;
+    setHolding(true);
+    setHoldNote(beat.hold?.whileHolding ?? "");
+    lastT.current = 0;
+    frame.current = requestAnimationFrame(tick);
+    haptic("light");
+  }, [held, beat.hold, tick]);
+
+  useEffect(() => {
+    return () => {
+      if (frame.current) cancelAnimationFrame(frame.current);
+    };
+  }, []);
+
+  /* ---------- restart / share ---------- */
 
   const restart = useCallback(() => {
     haptic("light");
-    setHeldMs(0);
-    setReleases(0);
-    setCompletedHolds(0);
+    setPhase("tap");
+    setBeatIndex(0);
+    setLineIndex(0);
+    setHeld(false);
+    setSlipped(0);
+    setCompleted(0);
     setEnding(null);
     setDelivery("idle");
-    setActive(0);
-    setStage("open");
-    window.scrollTo({ top: 0 });
+    holdMs.current = 0;
+    setHoldProgress(0);
+    doneRef.current = false;
   }, []);
 
   const share = useCallback(() => {
     if (!ending) return;
-    shareText(
-      `VIP HELL — ${ending.title}.\n${ending.subtitle}\n\nA hotel that remembers everyone, except you.`,
-    );
+    shareText(`VIP HELL — ${ending.label}.\n\nOne night, one lamp, one last page.`);
   }, [ending]);
 
-  /* progress for the thin rule at the top */
-  const progress = useMemo(() => {
-    if (stage === "end") return 100;
-    if (stage === "open") return 0;
-    return Math.round(((active + 1) / ACTS.length) * 100);
-  }, [active, stage]);
+  const canAdvance = !beat.hold || held;
+  const showTapHint = lineIndex >= beat.lines.length && canAdvance;
+
+  /* ---------- render ---------- */
 
   return (
     <>
       <Grain />
-
-      {/* a single dark surface that never fully lifts */}
       <div className="void" aria-hidden />
 
-      <div className="top-rule" aria-hidden>
-        <span style={{ width: `${progress}%` }} />
-      </div>
-
       <button className="sound" onClick={toggleSound} type="button" aria-label="Sound">
-        {sound ? "sound on" : "sound off"}
+        {sound ? "on" : "off"}
       </button>
 
-      {stage === "open" && <ColdOpen onBegin={begin} />}
+      {/* plate */}
+      {phase === "play" && (
+        <div className="plate" key={beat.id}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={beat.image} alt="" className="plate-img" />
+          <div className="plate-veil" aria-hidden />
+        </div>
+      )}
 
-      {stage === "story" && (
-        <main className="story">
-          {ACTS.map((act, i) => (
-            <section
-              key={act.id}
-              className="scene"
-              data-index={i}
-              ref={(el) => {
-                sectionRefs.current[i] = el;
-              }}
-            >
-              <div className="scene-frame">
-                <div
-                  className="scene-layer"
-                  ref={(el) => {
-                    frameRefs.current[i] = el;
-                  }}
+      {/* opening */}
+      {phase === "tap" && (
+        <button className="tapstart" onClick={begin} type="button">
+          <span className="tapstart-mark">03:12</span>
+          <span className="tapstart-line">A hotel that remembers everyone.</span>
+          <span className="tapstart-line dim">It has forgotten you.</span>
+          <span className="tapstart-go">Tap to begin</span>
+          <span className="tapstart-note">2 minutes · headphones help</span>
+        </button>
+      )}
+
+      {/* the night */}
+      {phase === "play" && (
+        <main
+          className="screen"
+          onClick={() => {
+            if (!showTapHint) advance();
+          }}
+        >
+          {beat.mark && (
+            <span className="screen-mark">
+              {beat.mark} · {String(beatIndex + 1).padStart(2, "0")}/{total}
+            </span>
+          )}
+
+          <div className="screen-lines">
+            {beat.lines.slice(0, lineIndex).map((line, i) => (
+              <p key={line} className={i === lineIndex - 1 ? "say last" : "say"}>
+                {line}
+              </p>
+            ))}
+          </div>
+
+          <div className="screen-foot" onClick={(e) => e.stopPropagation()}>
+            {beat.hold && !held ? (
+              <div className="hold">
+                <p className="hold-note">{holdNote}</p>
+                <button
+                  className={`hold-btn ${holding ? "on" : ""}`}
+                  onPointerDown={startHold}
+                  onPointerUp={() => stopHold(false)}
+                  onPointerLeave={() => stopHold(false)}
+                  onPointerCancel={() => stopHold(false)}
+                  onContextMenu={(e) => e.preventDefault()}
+                  type="button"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={act.image}
-                    alt=""
-                    className="scene-img"
-                    style={{
-                      objectPosition: act.focus ?? "50% 50%",
-                      opacity: act.light ?? 0.5,
-                    }}
-                  />
-                </div>
-                <div className="scene-veil" aria-hidden />
-                <span className="scene-mark">{act.mark}</span>
-                <span className="scene-count">
-                  {String(i + 1).padStart(2, "0")} / {String(ACTS.length).padStart(2, "0")}
-                </span>
+                  <span className="hold-bar" aria-hidden>
+                    <span style={{ width: `${holdProgress * 100}%` }} />
+                  </span>
+                  <span className="hold-text">
+                    {holding ? "keep holding" : beat.hold.label}
+                  </span>
+                </button>
               </div>
-
-              <div className="scene-text">
-                {act.lines.map((line) => (
-                  <p key={line} className="scene-line">
-                    {line}
-                  </p>
-                ))}
-              </div>
-
-              {act.hold && (
-                <HoldLight
-                  label={act.hold.label}
-                  seconds={act.hold.seconds}
-                  whileHolding={act.hold.whileHolding}
-                  onComplete={act.hold.onComplete}
-                  onRelease={act.hold.onRelease}
-                  whisperSweep={() => heartbeatPulse(0.9)}
-                  onResolved={(completed, ms) => {
-                    if (completed) {
-                      setHeldMs((v) => v + ms);
-                      setCompletedHolds((v) => v + 1);
-                      thump(0.8);
-                    } else {
-                      setReleases((v) => v + 1);
-                    }
-                  }}
-                />
-              )}
-            </section>
-          ))}
-
-          <section className="closing">
-            <p className="closing-line">Nothing here asked you to be brave.</p>
-            <p className="closing-line">It only asked you to stay a moment longer.</p>
-            <button className="continue" onClick={finish} type="button">
-              Read the last page
-            </button>
-          </section>
+            ) : showTapHint ? (
+              <span className="tapnext">
+                {beatIndex + 1 >= total ? "the last page" : "tap to continue"}
+              </span>
+            ) : (
+              <span className="tapnext dim">tap to continue</span>
+            )}
+          </div>
         </main>
       )}
 
-      {stage === "end" && ending && (
-        <section className="letter">
-          <p className="letter-mark">{ending.title}</p>
-          <h1 className="letter-sub">{ending.subtitle}</h1>
+      {/* last page */}
+      {phase === "end" && ending && (
+        <main className="finish">
+          <span className="finish-label">{ending.label}</span>
+          <h1 className="finish-head">{ending.headline}</h1>
 
-          <div className="rule" />
-
-          <div className="letter-body">
+          <div className="finish-body">
             {ending.body.map((p) => (
               <p key={p}>{p}</p>
             ))}
           </div>
 
-          <p className="letter-sign">{ending.signoff}</p>
+          <p className="finish-sign">{ending.signoff}</p>
 
-          <div className="letter-actions">
-            <button className="continue" onClick={share} type="button">
-              Send this to someone
+          <div className="finish-actions">
+            <button className="act primary" onClick={share} type="button">
+              Send to a friend
             </button>
-            <button className="quiet" onClick={restart} type="button">
-              Begin again
+            <button className="act" onClick={restart} type="button">
+              Again
             </button>
           </div>
 
-          <p className="delivery">
-            {delivery === "done" && "A copy is waiting in your Telegram chat."}
-            {delivery === "sending" && "Leaving a copy in your chat…"}
+          <p className="finish-note">
+            {delivery === "sent" && "A copy is waiting in your chat."}
             {delivery === "local" &&
-              (inTelegram
-                ? "This ending stays on the page only."
-                : "Open @viphellbot in Telegram for the full night.")}
-            {delivery === "idle" && "Fiction. Written for whoever needed to read it."}
+              (inTelegram ? "This page only." : "Open @viphellbot in Telegram.")}
+            {delivery === "idle" && "Fiction."}
           </p>
-        </section>
+        </main>
       )}
     </>
   );
