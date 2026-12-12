@@ -15,16 +15,17 @@ import {
 } from "@/lib/audio";
 import { Grain, useTelegramChrome } from "@/components/Chrome";
 
-type Phase = "tap" | "play" | "end";
+type Phase = "open" | "play" | "end";
 
 /**
- * One screen. One line at a time. Tap anywhere to continue.
- * No scroll, no reading ahead, no choices to solve.
+ * A film, not a page.
+ * One line on screen at a time. Tap anywhere to let the next one in.
+ * No scrolling, no reading ahead, nothing to solve.
  */
 export default function HellApp() {
   const { inTelegram } = useTelegramChrome();
 
-  const [phase, setPhase] = useState<Phase>("tap");
+  const [phase, setPhase] = useState<Phase>("open");
   const [beatIndex, setBeatIndex] = useState(0);
   const [lineIndex, setLineIndex] = useState(0);
   const [sound, setSound] = useState(false);
@@ -34,7 +35,7 @@ export default function HellApp() {
   const [ending, setEnding] = useState<Ending | null>(null);
   const [delivery, setDelivery] = useState<"idle" | "sent" | "local">("idle");
 
-  /* hold state */
+  /* hold */
   const [holding, setHolding] = useState(false);
   const [holdProgress, setHoldProgress] = useState(0);
   const [holdNote, setHoldNote] = useState("");
@@ -46,12 +47,17 @@ export default function HellApp() {
 
   const beat = BEATS[Math.min(beatIndex, BEATS.length - 1)];
   const total = BEATS.length;
+  const currentLine = beat.lines[Math.min(lineIndex, beat.lines.length - 1)];
+  const linesLeft = lineIndex < beat.lines.length;
+  const canLeave = !beat.hold || held;
+  const showHold = Boolean(beat.hold) && !held && !linesLeft;
+  const showTap = !showHold;
 
   useEffect(() => {
     initData.current = getWebApp()?.initData ?? "";
   }, []);
 
-  /* ---------- sound ---------- */
+  /* ---------------- sound ---------------- */
 
   const enableSound = useCallback(() => {
     if (isRunning()) return;
@@ -76,10 +82,10 @@ export default function HellApp() {
   }, []);
 
   useEffect(() => {
-    if (phase === "play") setTension(0.2 + (beatIndex / total) * 0.8);
+    if (phase === "play") setTension(0.18 + (beatIndex / total) * 0.82);
   }, [beatIndex, phase, total]);
 
-  /* ---------- start ---------- */
+  /* ---------------- flow ---------------- */
 
   const begin = useCallback(() => {
     haptic("heavy");
@@ -91,19 +97,15 @@ export default function HellApp() {
     setLineIndex(1);
   }, [enableSound]);
 
-  /* ---------- advance ---------- */
-
   const advance = useCallback(() => {
+    if (showHold) return;
     haptic("light");
 
-    // more lines in this beat
-    if (lineIndex < beat.lines.length) {
+    if (linesLeft) {
       setLineIndex((v) => v + 1);
       return;
     }
-
-    // beat has a hold that has not been satisfied yet
-    if (beat.hold && !held) return;
+    if (!canLeave) return;
 
     if (beatIndex + 1 >= total) {
       const result = pickEnding(completed, slipped);
@@ -138,19 +140,27 @@ export default function HellApp() {
     setHoldProgress(0);
     setHoldNote("");
     doneRef.current = false;
-  }, [beat, beatIndex, completed, slipped, held, lineIndex, total]);
+  }, [
+    beatIndex,
+    canLeave,
+    completed,
+    linesLeft,
+    showHold,
+    slipped,
+    total,
+  ]);
 
-  /* ---------- hold ---------- */
+  /* ---------------- hold ---------------- */
 
-  const stopHold = useCallback(
-    (completedHold: boolean) => {
+  const endHold = useCallback(
+    (finished: boolean) => {
       setHolding(false);
       if (frame.current) {
         cancelAnimationFrame(frame.current);
         frame.current = null;
       }
-      if (completedHold) return;
-      if (holdMs.current > 350 && !doneRef.current) {
+      if (finished || doneRef.current) return;
+      if (holdMs.current > 400) {
         setSlipped((v) => v + 1);
         setHoldNote(beat.hold?.slipped ?? "");
         holdMs.current = 0;
@@ -163,16 +173,16 @@ export default function HellApp() {
   const tick = useCallback(
     (time: number) => {
       if (!lastT.current) lastT.current = time;
-      const delta = time - lastT.current;
+      holdMs.current += time - lastT.current;
       lastT.current = time;
-      holdMs.current += delta;
 
       const target = Math.max(1, (beat.hold?.seconds ?? 4.5) * 1000);
       const value = Math.min(1, holdMs.current / target);
       setHoldProgress(value);
 
-      // rising heartbeat as the finger keeps the light alive
-      if (value > 0.3 && Math.random() < 0.12) heartbeatPulse(0.5);
+      if (value > 0.25 && value < 0.97 && Math.random() < 0.1) {
+        heartbeatPulse(0.45);
+      }
 
       if (value >= 1 && !doneRef.current) {
         doneRef.current = true;
@@ -207,11 +217,11 @@ export default function HellApp() {
     };
   }, []);
 
-  /* ---------- restart / share ---------- */
+  /* ---------------- restart / share ---------------- */
 
   const restart = useCallback(() => {
     haptic("light");
-    setPhase("tap");
+    setPhase("open");
     setBeatIndex(0);
     setLineIndex(0);
     setHeld(false);
@@ -226,111 +236,103 @@ export default function HellApp() {
 
   const share = useCallback(() => {
     if (!ending) return;
-    shareText(`VIP HELL — ${ending.label}.\n\nOne night, one lamp, one last page.`);
+    shareText(`VIP HELL — ${ending.label}.\n\nOne night. Twelve moments. One lamp.`);
   }, [ending]);
 
-  const canAdvance = !beat.hold || held;
-  const showTapHint = lineIndex >= beat.lines.length && canAdvance;
-
-  /* ---------- render ---------- */
+  /* ---------------- render ---------------- */
 
   return (
     <>
       <Grain />
       <div className="void" aria-hidden />
+      <div className="bars" aria-hidden>
+        <span />
+        <span />
+      </div>
 
       <button className="sound" onClick={toggleSound} type="button" aria-label="Sound">
-        {sound ? "on" : "off"}
+        {sound ? "sound on" : "sound off"}
       </button>
 
-      {/* plate */}
-      {phase === "play" && (
-        <div className="plate" key={beat.id}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={beat.image} alt="" className="plate-img" />
-          <div className="plate-veil" aria-hidden />
-        </div>
-      )}
-
-      {/* opening */}
-      {phase === "tap" && (
-        <button className="tapstart" onClick={begin} type="button">
-          <span className="tapstart-mark">03:12</span>
-          <span className="tapstart-line">A hotel that remembers everyone.</span>
-          <span className="tapstart-line dim">It has forgotten you.</span>
-          <span className="tapstart-go">Tap to begin</span>
-          <span className="tapstart-note">2 minutes · headphones help</span>
+      {phase === "open" && (
+        <button className="open" onClick={begin} type="button">
+          <span className="open-plate" aria-hidden>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/images/atmo-corridor.jpg" alt="" />
+          </span>
+          <span className="open-body">
+            <span className="open-mark">03:12</span>
+            <span className="open-a">A hotel that remembers everyone.</span>
+            <span className="open-b">It has forgotten you.</span>
+          </span>
+          <span className="open-foot">
+            <span className="open-cta">Tap to begin</span>
+            <span className="open-sub">2 min · headphones</span>
+          </span>
         </button>
       )}
 
-      {/* the night */}
       {phase === "play" && (
-        <main
-          className="screen"
-          onClick={() => {
-            if (!showTapHint) advance();
-          }}
-        >
-          {beat.mark && (
-            <span className="screen-mark">
-              {beat.mark} · {String(beatIndex + 1).padStart(2, "0")}/{total}
-            </span>
-          )}
+        <main className="stage" onClick={advance}>
+          <div className="plate" key={beat.id}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={beat.image} alt="" />
+            <div className="plate-veil" />
+          </div>
 
-          <div className="screen-lines">
-            {beat.lines.slice(0, lineIndex).map((line, i) => (
-              <p key={line} className={i === lineIndex - 1 ? "say last" : "say"}>
-                {line}
-              </p>
+          <div className="dots" aria-hidden>
+            {BEATS.map((b, i) => (
+              <i key={b.id} data-past={i < beatIndex} data-now={i === beatIndex} />
             ))}
           </div>
 
-          <div className="screen-foot" onClick={(e) => e.stopPropagation()}>
-            {beat.hold && !held ? (
+          <div className="line-wrap">
+            {beat.mark && <span className="line-mark">{beat.mark}</span>}
+            <p className="line" key={`${beat.id}-${lineIndex}`}>
+              {currentLine}
+            </p>
+          </div>
+
+          <div className="stage-foot" onClick={(e) => e.stopPropagation()}>
+            {showHold ? (
               <div className="hold">
                 <p className="hold-note">{holdNote}</p>
                 <button
                   className={`hold-btn ${holding ? "on" : ""}`}
                   onPointerDown={startHold}
-                  onPointerUp={() => stopHold(false)}
-                  onPointerLeave={() => stopHold(false)}
-                  onPointerCancel={() => stopHold(false)}
+                  onPointerUp={() => endHold(false)}
+                  onPointerLeave={() => endHold(false)}
+                  onPointerCancel={() => endHold(false)}
                   onContextMenu={(e) => e.preventDefault()}
                   type="button"
                 >
-                  <span className="hold-bar" aria-hidden>
+                  <span className="hold-track" aria-hidden>
                     <span style={{ width: `${holdProgress * 100}%` }} />
                   </span>
-                  <span className="hold-text">
-                    {holding ? "keep holding" : beat.hold.label}
+                  <span className="hold-label">
+                    {holding ? "keep holding" : beat.hold?.label}
                   </span>
                 </button>
               </div>
-            ) : showTapHint ? (
-              <span className="tapnext">
-                {beatIndex + 1 >= total ? "the last page" : "tap to continue"}
-              </span>
             ) : (
-              <span className="tapnext dim">tap to continue</span>
+              <span className="tap">
+                {linesLeft ? "tap" : beatIndex + 1 >= total ? "the last page" : "tap"}
+              </span>
             )}
           </div>
         </main>
       )}
 
-      {/* last page */}
       {phase === "end" && ending && (
         <main className="finish">
-          <span className="finish-label">{ending.label}</span>
+          <span className="finish-mark">{ending.label}</span>
           <h1 className="finish-head">{ending.headline}</h1>
-
           <div className="finish-body">
             {ending.body.map((p) => (
               <p key={p}>{p}</p>
             ))}
           </div>
-
           <p className="finish-sign">{ending.signoff}</p>
-
           <div className="finish-actions">
             <button className="act primary" onClick={share} type="button">
               Send to a friend
@@ -339,11 +341,9 @@ export default function HellApp() {
               Again
             </button>
           </div>
-
           <p className="finish-note">
             {delivery === "sent" && "A copy is waiting in your chat."}
-            {delivery === "local" &&
-              (inTelegram ? "This page only." : "Open @viphellbot in Telegram.")}
+            {delivery === "local" && (inTelegram ? "This page only." : "Open @viphellbot in Telegram.")}
             {delivery === "idle" && "Fiction."}
           </p>
         </main>

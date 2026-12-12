@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { APP_URL, BOT_TOKEN, escapeHtml, tg } from "@/lib/telegram";
+import { APP_URL, BOT_TOKEN, escapeHtml, readLog, tg } from "@/lib/telegram";
 import { BOT_WHISPERS } from "@/lib/story";
 
 export const runtime = "nodejs";
@@ -18,23 +18,26 @@ const CAPTION = `<b>VIP HELL</b>
 
 In 1998 a boy checked into room 404. He never checked out.
 
-Two minutes. Twelve moments. Two lamps you have to hold.
+Two minutes. Twelve moments. One lamp you have to hold.
 
-<i>Tap below. Put headphones on.</i>`;
+<i>Tap below. Headphones on.</i>`;
 
 const HELP = `<b>VIP HELL</b>
 
-Tap <b>Enter the hotel</b> and follow the story. Nothing to read ahead — one line at a time, two minutes.
+Tap <b>Enter the hotel</b> — the story plays one line at a time. Two minutes, nothing to read ahead.
 
 /start — begin
-/whisper — a short story while you wait
+/whisper — a short story
+/status — why the bot is misbehaving
 /help — this`;
 
-function keyboard(open = true) {
-  const rows: Array<Array<Record<string, unknown>>> = [];
-  if (open) rows.push([{ text: "🚪 Enter the hotel", web_app: { url: `${APP_URL}/` } }]);
-  rows.push([{ text: "🕯 Whisper", callback_data: "whisper" }]);
-  return { inline_keyboard: rows };
+function keyboard() {
+  return {
+    inline_keyboard: [
+      [{ text: "🚪 Enter the hotel", web_app: { url: `${APP_URL}/` } }],
+      [{ text: "🕯 Whisper", callback_data: "whisper" }],
+    ],
+  };
 }
 
 async function send(chatId: number, text: string, extra: Record<string, unknown> = {}) {
@@ -48,29 +51,70 @@ async function send(chatId: number, text: string, extra: Record<string, unknown>
 }
 
 /**
- * /start must never fail silently. If the photo cannot be fetched by Telegram
- * (blocked, too slow, wrong host) we fall back to text so the entry button is
- * always there.
+ * /start must always deliver the entry button. Photo first; if Telegram cannot
+ * fetch it we fall back to text, then to plain text with no markup at all.
  */
 async function startPage(chatId: number) {
-  try {
-    const sent = await tg("sendPhoto", {
-      chat_id: chatId,
-      photo: `${APP_URL}/images/atmo-corridor.jpg`,
-      caption: CAPTION,
-      parse_mode: "HTML",
-      reply_markup: keyboard(),
-    });
-    if (sent) return;
-  } catch {
-    /* fall through */
-  }
-  await send(chatId, CAPTION, { reply_markup: keyboard() });
+  const photo = await tg("sendPhoto", {
+    chat_id: chatId,
+    photo: `${APP_URL}/images/atmo-corridor.jpg`,
+    caption: CAPTION,
+    parse_mode: "HTML",
+    reply_markup: keyboard(),
+  });
+  if (photo) return;
+
+  const html = await send(chatId, CAPTION, { reply_markup: keyboard() });
+  if (html) return;
+
+  await tg("sendMessage", {
+    chat_id: chatId,
+    text: `VIP HELL\n\nA boy checked into room 404 in 1998. He never checked out.\n\nTap below to enter.`,
+    reply_markup: keyboard(),
+  });
 }
 
 function randomWhisper() {
   const w = BOT_WHISPERS[Math.floor(Math.random() * BOT_WHISPERS.length)];
   return `<b>${escapeHtml(w.title)}</b>\n\n${escapeHtml(w.text)}`;
+}
+
+async function statusReport(chatId: number) {
+  const log = readLog();
+  const me = await tg<{ id: number; username?: string; first_name?: string }>("getMe", {});
+  const hook = await tg<{
+    url?: string;
+    has_custom_certificate?: boolean;
+    pending_update_count?: number;
+    last_error_date?: number;
+    last_error_message?: string;
+  }>("getWebhookInfo", {});
+
+  const lines: string[] = [];
+  lines.push("<b>Diagnostics</b>");
+  lines.push("");
+  lines.push(`token: ${BOT_TOKEN ? "present" : "MISSING"}`);
+  lines.push(`app url: ${escapeHtml(APP_URL)}`);
+  lines.push(`bot: ${me ? `@${escapeHtml(me.username ?? String(me.id))}` : "cannot reach Telegram"}`);
+  lines.push("");
+  lines.push("<b>Webhook</b>");
+  lines.push(`url: ${hook?.url ? escapeHtml(hook.url) : "(not set)"}`);
+  lines.push(`pending: ${hook?.pending_update_count ?? "?"}`);
+  if (hook?.last_error_message) {
+    lines.push(`<b>last error:</b> ${escapeHtml(hook.last_error_message)}`);
+  }
+  lines.push("");
+  lines.push("<b>Recent calls</b>");
+  if (!log.length) lines.push("(none)");
+  for (const entry of log.slice(-6)) {
+    lines.push(
+      `${entry.ok ? "✅" : "❌"} ${escapeHtml(entry.method)} ${entry.httpStatus}${
+        entry.description ? ` — ${escapeHtml(entry.description).slice(0, 90)}` : ""
+      }`,
+    );
+  }
+
+  await send(chatId, lines.join("\n"));
 }
 
 async function handleMessage(message: NonNullable<Update["message"]>) {
@@ -90,6 +134,10 @@ async function handleMessage(message: NonNullable<Update["message"]>) {
     case "/whisper":
       await send(chatId, randomWhisper(), { reply_markup: keyboard() });
       return;
+    case "/status":
+    case "/debug":
+      await statusReport(chatId);
+      return;
     default:
       await send(
         chatId,
@@ -108,7 +156,7 @@ async function handleCallback(callback: NonNullable<Update["callback_query"]>) {
     await send(chatId, randomWhisper(), { reply_markup: keyboard() });
     return;
   }
-  await send(chatId, CAPTION, { reply_markup: keyboard() });
+  await startPage(chatId);
 }
 
 export async function POST(request: Request) {
@@ -142,5 +190,6 @@ export async function GET() {
     ok: true,
     bot: BOT_TOKEN ? "token configured" : "token missing",
     app: APP_URL,
+    recent: readLog().slice(-5),
   });
 }
