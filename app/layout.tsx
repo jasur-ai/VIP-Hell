@@ -10,19 +10,19 @@ const SITE =
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
-  title: "VIP HELL — hotel room 404",
+  title: "VIP HELL — a hotel that remembers everyone",
   description:
-    "In 1998 a boy checked into room 404 and never checked out. A short emotional horror story told in photographs.",
+    "A short horror story told in the dark. The hotel remembers every guest. It has forgotten you.",
   applicationName: "VIP HELL",
   openGraph: {
-    title: "VIP HELL — hotel room 404",
-    description: "A short horror story told in photographs. Eight pages, three decisions, one letter.",
-    images: ["/images/gate.jpg"],
+    title: "VIP HELL — a hotel that remembers everyone",
+    description: "A short horror story told in the dark. Eight scenes, no choices, one last page.",
+    images: ["/images/atmo-corridor.jpg"],
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#070609",
+  themeColor: "#050506",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,

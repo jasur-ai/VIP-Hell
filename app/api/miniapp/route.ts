@@ -1,17 +1,16 @@
 import { NextResponse } from "next/server";
 import { APP_URL, BOT_TOKEN, escapeHtml, tg, verifyInitData } from "@/lib/telegram";
-import { EMPTY_SCORES, TONES, pickEnding, type Scores } from "@/lib/story";
+import { pickEnding } from "@/lib/story";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Body = {
-  initData?: string;
-  scores?: Partial<Scores>;
-  choiceIds?: string[];
-};
+type Body = { initData?: string; heldMs?: number; releases?: number };
 
-/** Verifies Telegram initData, then sends the reader's letter to their chat. */
+/**
+ * The story has no score and no choices — only how long the reader kept the
+ * light on and how many times it slipped. That is enough to choose a page.
+ */
 export async function POST(request: Request) {
   let body: Body;
   try {
@@ -26,26 +25,23 @@ export async function POST(request: Request) {
       {
         ok: false,
         error: "initData could not be verified",
-        hint: "Open this from inside Telegram, or check that BOT_TOKEN is set on the server.",
+        hint: "Open this from inside Telegram, or check BOT_TOKEN on the server.",
       },
       { status: 401 },
     );
   }
 
-  const scores: Scores = { ...EMPTY_SCORES };
-  for (const tone of TONES) {
-    const value = Number(body.scores?.[tone] ?? 0);
-    scores[tone] = Number.isFinite(value) ? Math.max(0, Math.min(99, Math.round(value))) : 0;
-  }
+  const heldMs = Math.max(0, Math.min(120_000, Number(body.heldMs ?? 0) || 0));
+  const releases = Math.max(0, Math.min(200, Number(body.releases ?? 0) || 0));
+  const ending = pickEnding(heldMs, releases);
 
-  const ending = pickEnding(scores);
   const delivered = verified.user?.id
     ? await tg("sendMessage", {
         chat_id: verified.user.id,
         parse_mode: "HTML",
         disable_web_page_preview: true,
         text: [
-          "🕯 <b>The hotel left a letter for you.</b>",
+          "🕯 <b>The last page of the guest book.</b>",
           "",
           `<b>${escapeHtml(ending.title)}</b>`,
           `<i>${escapeHtml(ending.subtitle)}</i>`,
@@ -55,20 +51,17 @@ export async function POST(request: Request) {
           `<i>${escapeHtml(ending.signoff)}</i>`,
         ].join("\n"),
         reply_markup: {
-          inline_keyboard: [[{ text: "🚪 Check in again", web_app: { url: `${APP_URL}/` } }]],
+          inline_keyboard: [[{ text: "🚪 Go back in", web_app: { url: `${APP_URL}/` } }]],
         },
       })
     : null;
 
   return NextResponse.json({
     ok: true,
-    verified: true,
     delivered: Boolean(delivered),
     botReady: Boolean(BOT_TOKEN),
-    user: verified.user ? { id: verified.user.id, first_name: verified.user.first_name ?? null } : null,
     ending: {
       key: ending.key,
-      number: ending.number,
       title: ending.title,
       subtitle: ending.subtitle,
       body: ending.body,
@@ -78,5 +71,5 @@ export async function POST(request: Request) {
 }
 
 export async function GET() {
-  return NextResponse.json({ ok: true, message: "POST initData + scores" });
+  return NextResponse.json({ ok: true, message: "POST initData + heldMs + releases" });
 }

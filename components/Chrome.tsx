@@ -12,16 +12,7 @@ export function Grain() {
   );
 }
 
-export function Backdrop({ image }: { image?: string }) {
-  return (
-    <div className="backdrop-wrap" aria-hidden>
-      <div className="backdrop" style={image ? { backgroundImage: `url(${image})` } : undefined} />
-      <div className="shade" />
-    </div>
-  );
-}
-
-/** Wires up the Telegram chrome: expand, header colour, safe palette. */
+/** Wires the Telegram chrome: expand, header colour, and a dark palette. */
 export function useTelegramChrome() {
   const [inTelegram, setInTelegram] = useState(false);
 
@@ -33,8 +24,8 @@ export function useTelegramChrome() {
       wa.ready();
       wa.expand();
       wa.disableVerticalSwipes?.();
-      wa.setHeaderColor?.("#070609");
-      wa.setBackgroundColor?.("#070609");
+      wa.setHeaderColor?.("#050506");
+      wa.setBackgroundColor?.("#050506");
     } catch {
       /* older clients */
     }

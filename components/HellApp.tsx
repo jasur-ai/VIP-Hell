@@ -1,64 +1,49 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  CHAPTERS,
-  EMPTY_SCORES,
-  applyChoice,
-  pickEnding,
-  type Ending,
-  type Scores,
-} from "@/lib/story";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ACTS, pickEnding, type Ending } from "@/lib/story";
 import { getWebApp, haptic, notify, shareText, vibrate } from "@/lib/telegram-web";
 import {
   doorCreak,
   footsteps,
+  heartbeatPulse,
   isRunning,
   judgmentToll,
   startAmbience,
   stopAmbience,
+  setTension,
   thump,
-  whisperSweep,
 } from "@/lib/audio";
 import { Grain, useTelegramChrome } from "@/components/Chrome";
+import HoldLight from "@/components/HoldLight";
+import ColdOpen from "@/components/ColdOpen";
 
-type Phase = "intro" | "story" | "veil" | "ending";
-
-const INTRO_LINES = [
-  "03:12.",
-  "In 1998, a boy checked into room 404 with his mother.",
-  "He never checked out.",
-  "The hotel was demolished in 2004.",
-  "The rooms are still there.",
-  "Tonight its doors open for exactly one guest.",
-];
+type Stage = "open" | "story" | "end";
 
 export default function HellApp() {
   const { inTelegram } = useTelegramChrome();
 
-  const [phase, setPhase] = useState<Phase>("intro");
-  const [introStep, setIntroStep] = useState(0);
-  const [index, setIndex] = useState(0);
-  const [scores, setScores] = useState<Scores>(EMPTY_SCORES);
-  const [whisper, setWhisper] = useState("");
-  const [ending, setEnding] = useState<Ending | null>(null);
+  const [stage, setStage] = useState<Stage>("open");
+  const [active, setActive] = useState(0);
   const [sound, setSound] = useState(false);
-  const [flash, setFlash] = useState(false);
-  const [shake, setShake] = useState(false);
-  const [reveal, setReveal] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState<"idle" | "sending" | "done" | "offline">("idle");
-  const initData = useRef("");
+  const [heldMs, setHeldMs] = useState(0);
+  const [releases, setReleases] = useState(0);
+  const [ending, setEnding] = useState<Ending | null>(null);
+  const [delivery, setDelivery] = useState<"idle" | "sending" | "done" | "local">("idle");
 
-  const chapter = CHAPTERS[Math.min(index, CHAPTERS.length - 1)];
-  const total = CHAPTERS.length;
-  const progress = phase === "ending" ? 100 : ((index + (phase === "veil" ? 1 : 0)) / total) * 100;
+  const sectionRefs = useRef<Array<HTMLElement | null>>([]);
+  const frameRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const initData = useRef("");
 
   useEffect(() => {
     initData.current = getWebApp()?.initData ?? "";
   }, []);
 
-  /* ---------- sound ---------- */
+  const enableSound = useCallback(() => {
+    if (isRunning()) return;
+    startAmbience(0.24);
+    setSound(true);
+  }, []);
 
   const toggleSound = useCallback(() => {
     if (isRunning()) {
@@ -66,7 +51,7 @@ export default function HellApp() {
       setSound(false);
       return;
     }
-    startAmbience(0.2);
+    startAmbience(0.24);
     setSound(true);
   }, []);
 
@@ -76,284 +61,241 @@ export default function HellApp() {
     };
   }, []);
 
-  /* ---------- intro ---------- */
+  /* ---------------- scroll tracking ---------------- */
 
   useEffect(() => {
-    if (phase !== "intro" || introStep >= INTRO_LINES.length) return;
-    const timer = setTimeout(() => setIntroStep((s) => s + 1), introStep === 0 ? 800 : 2000);
-    return () => clearTimeout(timer);
-  }, [phase, introStep]);
-
-  /* ---------- line reveal ---------- */
-
-  useEffect(() => {
-    if (phase !== "story") return;
-    setReveal(0);
-    const timers = chapter.lines.map((_, i) =>
-      setTimeout(() => setReveal(i + 1), 300 + i * 520),
+    if (stage !== "story") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        if (!visible) return;
+        const index = Number((visible.target as HTMLElement).dataset.index ?? 0);
+        setActive(index);
+        setTension(0.25 + (index / ACTS.length) * 0.75);
+      },
+      { threshold: [0.3, 0.55, 0.8], rootMargin: "-12% 0px -12% 0px" },
     );
-    return () => timers.forEach(clearTimeout);
-  }, [phase, chapter]);
+    sectionRefs.current.forEach((el) => el && observer.observe(el));
+    return () => observer.disconnect();
+  }, [stage]);
 
-  const enterHotel = useCallback(() => {
+  /* very slow parallax — felt, not seen */
+  useEffect(() => {
+    if (stage !== "story") return;
+    let raf = 0;
+    const loop = () => {
+      const vh = window.innerHeight;
+      frameRefs.current.forEach((el) => {
+        if (!el) return;
+        const rect = el.parentElement?.getBoundingClientRect();
+        if (!rect) return;
+        const offset = (rect.top + rect.height / 2 - vh / 2) / vh;
+        const shift = Math.max(-26, Math.min(26, offset * 26));
+        el.style.transform = `translate3d(0, ${shift.toFixed(2)}px, 0) scale(1.06)`;
+      });
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [stage]);
+
+  /* soft haptic as the story advances */
+  useEffect(() => {
+    if (stage !== "story" || active === 0) return;
+    haptic("light");
+    footsteps(2);
+  }, [active, stage]);
+
+  const begin = useCallback(() => {
     haptic("heavy");
-    vibrate([45, 70, 45]);
-    if (!isRunning()) {
-      startAmbience(0.2);
-      setSound(true);
-    }
+    vibrate([40, 70, 40]);
+    enableSound();
     doorCreak();
-    setFlash(true);
-    setTimeout(() => setFlash(false), 900);
-    setIndex(0);
-    setPhase("story");
+    setStage("story");
     window.scrollTo({ top: 0 });
-  }, []);
-
-  const choose = useCallback(
-    (whisperText: string, adds: Partial<Scores>) => {
-      if (busy) return;
-      setBusy(true);
-      haptic("medium");
-      vibrate(30);
-      thump(0.75);
-      whisperSweep(0.6);
-      setShake(true);
-      setTimeout(() => setShake(false), 520);
-      setScores((prev) => applyChoice(prev, adds));
-      setWhisper(whisperText);
-      setTimeout(() => {
-        setPhase("veil");
-        setBusy(false);
-      }, 280);
-    },
-    [busy],
-  );
-
-  const sendLetter = useCallback(
-    async (result: Ending) => {
-      const data = initData.current || getWebApp()?.initData || "";
-      if (!data) {
-        setSent("offline");
-        return;
-      }
-      setSent("sending");
-      try {
-        const res = await fetch("/api/miniapp", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ initData: data, scores }),
-        });
-        const json = (await res.json()) as { ok?: boolean; delivered?: boolean };
-        setSent(res.ok && json.ok ? (json.delivered ? "done" : "offline") : "offline");
-      } catch {
-        setSent("offline");
-      }
-    },
-    [scores],
-  );
+  }, [enableSound]);
 
   const finish = useCallback(() => {
-    const result = pickEnding(scores);
+    const result = pickEnding(heldMs / 1000, releases);
     setEnding(result);
-    setPhase("ending");
+    setStage("end");
     judgmentToll();
-    vibrate([70, 110, 70, 110, 160]);
+    vibrate([70, 100, 70, 100, 150]);
     notify("success");
     window.scrollTo({ top: 0 });
-    void sendLetter(result);
-  }, [scores, sendLetter]);
 
-  const next = useCallback(() => {
-    haptic("light");
-    footsteps(3);
-    if (index + 1 >= total) {
-      finish();
+    const data = initData.current || getWebApp()?.initData || "";
+    if (!data) {
+      setDelivery("local");
       return;
     }
-    setIndex((i) => i + 1);
-    setPhase("story");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [index, total, finish]);
+    setDelivery("sending");
+    fetch("/api/miniapp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ initData: data, heldMs, releases }),
+    })
+      .then((r) => r.json())
+      .then((j: { ok?: boolean; delivered?: boolean }) =>
+        setDelivery(j.ok && j.delivered ? "done" : "local"),
+      )
+      .catch(() => setDelivery("local"));
+  }, [heldMs, releases]);
 
   const restart = useCallback(() => {
     haptic("light");
-    setScores(EMPTY_SCORES);
-    setIndex(0);
+    setHeldMs(0);
+    setReleases(0);
     setEnding(null);
-    setIntroStep(0);
-    setSent("idle");
-    setPhase("intro");
+    setDelivery("idle");
+    setActive(0);
+    setStage("open");
     window.scrollTo({ top: 0 });
   }, []);
 
   const share = useCallback(() => {
     if (!ending) return;
     shareText(
-      `VIP HELL — ${ending.title}.\n${ending.subtitle}\n\nA boy checked into room 404 in 1998 and never checked out. Read the hotel:`,
+      `VIP HELL — ${ending.title}.\n${ending.subtitle}\n\nA hotel that remembers everyone, except you.`,
     );
   }, [ending]);
+
+  /* progress for the thin rule at the top */
+  const progress = useMemo(() => {
+    if (stage === "end") return 100;
+    if (stage === "open") return 0;
+    return Math.round(((active + 1) / ACTS.length) * 100);
+  }, [active, stage]);
 
   return (
     <>
       <Grain />
-      {flash && <div className="flash" aria-hidden />}
 
-      <div className="wrap" data-shake={shake}>
-        {/* ---------------- intro ---------------- */}
-        {phase === "intro" && (
-          <section className="intro">
-            <div className="row">
-              <span className="signal">
-                <i /> live · 03:12
-              </span>
-              <button
-                className="sound"
-                onClick={toggleSound}
-                type="button"
-                aria-pressed={sound}
-                aria-label={sound ? "Mute" : "Enable sound"}
-              >
-                {sound ? "sound on" : "sound off"}
-              </button>
-            </div>
+      {/* a single dark surface that never fully lifts */}
+      <div className="void" aria-hidden />
 
-            <div className="intro-script" aria-live="polite">
-              {INTRO_LINES.slice(0, introStep).map((line, i) => (
-                <p key={line} className={i === 0 ? "clock" : "beat"}>
-                  {line}
-                </p>
-              ))}
-              {introStep < INTRO_LINES.length && <span className="caret" aria-hidden />}
-            </div>
-
-            <div className="stack">
-              <button className="primary" onClick={enterHotel} type="button">
-                {introStep >= INTRO_LINES.length ? "Open the door" : "Skip"}
-              </button>
-              <p className="fine">
-                Fiction. Headphones recommended. You may leave at any time.
-              </p>
-            </div>
-          </section>
-        )}
-
-        {/* ---------------- story ---------------- */}
-        {phase === "story" && (
-          <section className="story">
-            <div className="row">
-              <span className="track" aria-hidden>
-                <span className="fill" style={{ width: `${progress}%` }} />
-              </span>
-              <span className="counter">
-                {chapter.number}/{total}
-              </span>
-              <button className="sound" onClick={toggleSound} type="button" aria-label="Sound">
-                {sound ? "on" : "off"}
-              </button>
-            </div>
-
-            <figure className="photo">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={chapter.image} alt="" />
-              <figcaption>{chapter.kicker}</figcaption>
-            </figure>
-
-            <h1 className="title">{chapter.title}</h1>
-
-            <div className="body">
-              {chapter.lines.map((line, i) => (
-                <p key={line} className={`para ${i < reveal ? "on" : ""}`}>
-                  {line}
-                </p>
-              ))}
-            </div>
-
-            <div className="stack">
-              {chapter.choices ? (
-                chapter.choices.map((choice) => (
-                  <button
-                    key={choice.id}
-                    className="choice"
-                    onClick={() => choose(choice.whisper, choice.adds)}
-                    disabled={busy || reveal < chapter.lines.length}
-                    type="button"
-                  >
-                    {choice.label}
-                  </button>
-                ))
-              ) : (
-                <button
-                  className="primary"
-                  onClick={next}
-                  disabled={reveal < chapter.lines.length}
-                  type="button"
-                >
-                  {index + 1 >= total ? "Read the last page" : "Continue"}
-                </button>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* ---------------- whisper ---------------- */}
-        {phase === "veil" && (
-          <div className="veil" role="dialog" aria-live="polite">
-            <div className="veil-inner">
-              <span className="veil-mark">the hotel answers</span>
-              <p className="whisper">“{whisper}”</p>
-              <button className="ghost" onClick={next} type="button">
-                {index + 1 >= total ? "Read the last page" : "Continue"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ---------------- ending ---------------- */}
-        {phase === "ending" && ending && (
-          <section className="letter">
-            <figure className="photo tall">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={ending.image} alt="" />
-            </figure>
-
-            <p className="kicker">{ending.number}</p>
-            <h1 className="title">{ending.title}</h1>
-            <p className="sub">{ending.subtitle}</p>
-
-            <div className="rule" />
-
-            <div className="body">
-              {ending.body.map((para) => (
-                <p key={para} className="para on">
-                  {para}
-                </p>
-              ))}
-            </div>
-
-            <p className="sign">{ending.signoff}</p>
-
-            <div className="stack">
-              <button className="primary" onClick={share} type="button">
-                Send this letter
-              </button>
-              <button className="ghost" onClick={restart} type="button">
-                Check in again
-              </button>
-            </div>
-
-            <p className="fine">
-              {sent === "done" && "The hotel left this letter in your chat."}
-              {sent === "sending" && "Leaving the letter in your chat…"}
-              {sent === "offline" &&
-                (inTelegram
-                  ? "The letter stays on this page only. Open the bot chat to keep it."
-                  : "Open @viphellbot in Telegram to receive the letter in chat.")}
-              {sent === "idle" && "All of this is fiction. No real people, no real events."}
-            </p>
-          </section>
-        )}
+      <div className="top-rule" aria-hidden>
+        <span style={{ width: `${progress}%` }} />
       </div>
+
+      <button className="sound" onClick={toggleSound} type="button" aria-label="Sound">
+        {sound ? "sound on" : "sound off"}
+      </button>
+
+      {stage === "open" && <ColdOpen onBegin={begin} />}
+
+      {stage === "story" && (
+        <main className="story">
+          {ACTS.map((act, i) => (
+            <section
+              key={act.id}
+              className="scene"
+              data-index={i}
+              ref={(el) => {
+                sectionRefs.current[i] = el;
+              }}
+            >
+              <div className="scene-frame">
+                <div
+                  className="scene-layer"
+                  ref={(el) => {
+                    frameRefs.current[i] = el;
+                  }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={act.image}
+                    alt=""
+                    className="scene-img"
+                    style={{
+                      objectPosition: act.focus ?? "50% 50%",
+                      opacity: act.light ?? 0.5,
+                    }}
+                  />
+                </div>
+                <div className="scene-veil" aria-hidden />
+                <span className="scene-mark">{act.mark}</span>
+                <span className="scene-count">
+                  {String(i + 1).padStart(2, "0")} / {String(ACTS.length).padStart(2, "0")}
+                </span>
+              </div>
+
+              <div className="scene-text">
+                {act.lines.map((line) => (
+                  <p key={line} className="scene-line">
+                    {line}
+                  </p>
+                ))}
+              </div>
+
+              {act.hold && (
+                <HoldLight
+                  label={act.hold.label}
+                  seconds={act.hold.seconds}
+                  whileHolding={act.hold.whileHolding}
+                  onComplete={act.hold.onComplete}
+                  onRelease={act.hold.onRelease}
+                  whisperSweep={() => heartbeatPulse(0.9)}
+                  onResolved={(completed, ms) => {
+                    if (completed) {
+                      setHeldMs((v) => Math.max(v, ms));
+                      thump(0.8);
+                    } else {
+                      setReleases((v) => v + 1);
+                    }
+                  }}
+                />
+              )}
+            </section>
+          ))}
+
+          <section className="closing">
+            <p className="closing-line">Nothing here asked you to be brave.</p>
+            <p className="closing-line">It only asked you to stay a moment longer.</p>
+            <button className="continue" onClick={finish} type="button">
+              Read the last page
+            </button>
+          </section>
+        </main>
+      )}
+
+      {stage === "end" && ending && (
+        <section className="letter">
+          <p className="letter-mark">{ending.title}</p>
+          <h1 className="letter-sub">{ending.subtitle}</h1>
+
+          <div className="rule" />
+
+          <div className="letter-body">
+            {ending.body.map((p) => (
+              <p key={p}>{p}</p>
+            ))}
+          </div>
+
+          <p className="letter-sign">{ending.signoff}</p>
+
+          <div className="letter-actions">
+            <button className="continue" onClick={share} type="button">
+              Send this to someone
+            </button>
+            <button className="quiet" onClick={restart} type="button">
+              Begin again
+            </button>
+          </div>
+
+          <p className="delivery">
+            {delivery === "done" && "A copy is waiting in your Telegram chat."}
+            {delivery === "sending" && "Leaving a copy in your chat…"}
+            {delivery === "local" &&
+              (inTelegram
+                ? "This ending stays on the page only."
+                : "Open @viphellbot in Telegram for the full night.")}
+            {delivery === "idle" && "Fiction. Written for whoever needed to read it."}
+          </p>
+        </section>
+      )}
     </>
   );
 }
