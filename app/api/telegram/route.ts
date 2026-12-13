@@ -16,13 +16,13 @@ type Update = {
 
 /** Two short lines. Nothing to scroll, nothing to read twice. */
 const CAPTION = `<b>VIP HELL</b>
-<i>A hotel that remembers everyone.</i>
+<i>One wish. It keeps something back.</i>
 
-Two minutes. One lamp you have to hold.`;
+3 minutes. A clock, a lamp that dies, and something that counts your knocks.`;
 
-const PLAIN = `VIP HELL — a hotel that remembers everyone.
+const PLAIN = `VIP HELL — one wish. It keeps something back.
 
-Two minutes. One lamp you have to hold.`;
+3 minutes. A clock, a lamp that dies, and something that counts your knocks.`;
 
 const HELP = `<b>VIP HELL</b>
 

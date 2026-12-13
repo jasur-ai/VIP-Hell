@@ -5,7 +5,7 @@ import { pickEnding } from "@/lib/story";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Body = { initData?: string; completed?: number; slipped?: number };
+type Body = { initData?: string; presence?: number; wish?: string };
 
 export async function POST(request: Request) {
   let body: Body;
@@ -27,9 +27,9 @@ export async function POST(request: Request) {
     );
   }
 
-  const completed = Math.max(0, Math.min(10, Number(body.completed ?? 0) || 0));
-  const slipped = Math.max(0, Math.min(50, Number(body.slipped ?? 0) || 0));
-  const ending = pickEnding(completed, slipped);
+  const presence = Math.max(0, Math.min(9, Number(body.presence ?? 0) || 0));
+  const wish = (body.wish ?? "").trim().slice(0, 40);
+  const ending = pickEnding(presence);
 
   const delivered = verified.user?.id
     ? await tg("sendMessage", {
@@ -40,6 +40,7 @@ export async function POST(request: Request) {
           `🕯 <b>${escapeHtml(ending.label)}</b>`,
           `<b>${escapeHtml(ending.headline)}</b>`,
           "",
+          ...(wish ? [`You wished for <i>${escapeHtml(wish)}</i>.`, ""] : []),
           ...ending.body.map((p) => escapeHtml(p)),
           "",
           `<i>${escapeHtml(ending.signoff)}</i>`,
@@ -64,5 +65,5 @@ export async function POST(request: Request) {
 }
 
 export async function GET() {
-  return NextResponse.json({ ok: true, message: "POST initData + completed + slipped" });
+  return NextResponse.json({ ok: true, message: "POST initData + presence + wish" });
 }

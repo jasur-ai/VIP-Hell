@@ -1,155 +1,249 @@
 /**
  * VIP HELL — "One Night"
  *
- * The picture leads. The words are a whisper under it.
- * Each moment is a full frame with one short caption that changes by itself.
- * Twice the lamp gets tired and the night waits for a finger to stay down.
+ * The hotel grants one wish a night and takes something in return.
  *
- * All copy is fiction. No real people, no real events.
+ * This is a night of small actions under a clock: hold a lamp that is dying,
+ * knock back at what knocks, say a spell you were never taught, take the boat
+ * before the light goes. Miss, and it gets one step closer.
+ *
+ * Every line is short enough to read in a glance. All copy is fiction.
  */
 
-export type Beat = {
+export type Action =
+  /** Press and hold. Release early and it slips. */
+  | {
+      kind: "hold";
+      seconds: number;
+      label: string;
+      holding: string;
+      done: string;
+      missed: string;
+    }
+  /** Knock back, fast, before the countdown runs out. */
+  | {
+      kind: "knock";
+      taps: number;
+      seconds: number;
+      label: string;
+      done: string;
+      missed: string;
+    }
+  /** One wish, typed. The hotel hears it. */
+  | { kind: "wish"; label: string }
+  /** Hold while black words burn in, one at a time. */
+  | {
+      kind: "spell";
+      words: string[];
+      seconds: number;
+      label: string;
+      done: string;
+      missed: string;
+    }
+  /** Take it before the countdown closes. */
+  | {
+      kind: "take";
+      seconds: number;
+      label: string;
+      done: string;
+      missed: string;
+    };
+
+export type Frame = {
   id: string;
-  /** One or two whisper-short captions. They advance on their own. */
-  lines: string[];
-  /** Full-frame background plate. */
   image: string;
-  /** Small time label, e.g. "03:12". */
   mark?: string;
-  /** Hold gate. The night does not move on until the finger stays down. */
-  hold?: {
-    seconds: number;
-    label: string;
-    whileHolding: string;
-    done: string;
-    slipped: string;
-  };
+  /** One line. `{wish}` is replaced with what the guest asked for. */
+  caption: string;
+  /** Seconds a caption stays when there is no action. */
+  dwell?: number;
+  action?: Action;
 };
 
-export const BEATS: Beat[] = [
+export const FRAMES: Frame[] = [
   {
     id: "street",
     image: "/images/atmo-door.jpg",
     mark: "03:12",
-    lines: ["Every window is dark.", "Except one."],
+    caption: "Every window is dark.\nExcept one.",
+    dwell: 3,
   },
   {
     id: "desk",
     image: "/images/dawn.jpg",
+    mark: "03:16",
+    caption: "The guest book is open.\nYour name is not in it.",
+    dwell: 3.2,
+  },
+  {
+    id: "wish",
+    image: "/images/atmo-window.jpg",
+    mark: "03:18",
+    caption: "The hotel grants one wish a night.",
+    action: { kind: "wish", label: "Write it" },
+  },
+  {
+    id: "heard",
+    image: "/images/atmo-window.jpg",
     mark: "03:19",
-    lines: ["A guest book, left open.", "Your name is not in it."],
+    caption: "You wished for {wish}.\nIt heard you.",
+    dwell: 3.2,
   },
   {
     id: "key",
-    image: "/images/atmo-window.jpg",
+    image: "/images/atmo-door.jpg",
     mark: "03:22",
-    lines: ["He gives you a key anyway.", "\u201cRoom 404.\u201d"],
+    caption: "\u201cRoom 404.\u201d\nHe does not say which floor.",
+    dwell: 2.8,
   },
   {
     id: "corridor",
     image: "/images/corridor.jpg",
     mark: "03:26",
-    lines: ["The lamp is already tired.", "It burns while someone watches."],
-    hold: {
-      seconds: 4.5,
+    caption: "One lamp. Already tired.",
+    action: {
+      kind: "hold",
+      seconds: 5,
       label: "Hold the light",
-      whileHolding: "It steadies. Something stops moving.",
+      holding: "It steadies. Something stops moving.",
       done: "It stays lit. It will remember that.",
-      slipped: "It sinks. One step closer, in the dark.",
+      missed: "It drops. There is breathing behind you now.",
     },
   },
   {
     id: "room",
     image: "/images/atmo-bed.jpg",
     mark: "04:03",
-    lines: ["A boy sits on the floor, folding paper.", "\u201cAre you here for me?\u201d"],
+    caption: "A boy sits on the floor, folding paper.",
+    dwell: 3,
+  },
+  {
+    id: "knock",
+    image: "/images/atmo-door.jpg",
+    mark: "04:11",
+    caption: "Something knocks. From inside the wall.",
+    action: {
+      kind: "knock",
+      taps: 14,
+      seconds: 6,
+      label: "Knock back",
+      done: "It stops. It knows you are awake now.",
+      missed: "You were too slow. It counted that.",
+    },
   },
   {
     id: "hall",
     image: "/images/viproom.jpg",
     mark: "04:40",
-    lines: ["Downstairs, every table is full.", "Every chair has a name card."],
+    caption: "Downstairs, every chair is full.\nEvery card has a name.",
+    dwell: 3.2,
   },
   {
     id: "names",
     image: "/images/atmo-hall.jpg",
     mark: "04:44",
-    lines: ["Nobody looks up.", "You are not on the list."],
+    caption: "Yours is not there.\nYet.",
+    dwell: 2.6,
   },
   {
-    id: "mirror",
+    id: "spell",
     image: "/images/mirror.jpg",
     mark: "05:11",
-    lines: ["The glass is so dark it looks painted.", "Still, someone is standing in it."],
-    hold: {
-      seconds: 5,
-      label: "Hold to look",
-      whileHolding: "It steadies. It is waiting for you to stop being afraid.",
-      done: "You looked. It did not look away first.",
-      slipped: "The glass goes black. The corridor gets longer.",
+    caption: "The mirror is painted over.\nSay it anyway.",
+    action: {
+      kind: "spell",
+      words: ["NOT", "MY", "NAME"],
+      seconds: 6,
+      label: "Hold and say it",
+      done: "It worked. The glass is only glass.",
+      missed: "You stopped. It finished the sentence for you.",
     },
   },
   {
     id: "boat",
     image: "/images/boy.jpg",
     mark: "05:44",
-    lines: ["He holds out a paper boat.", "Your name, spelled exactly right."],
+    caption: "A paper boat.\nYour name, spelled exactly right.",
+    dwell: 3.2,
   },
   {
-    id: "hand",
+    id: "take",
     image: "/images/atmo-corridor.jpg",
-    mark: "05:47",
-    lines: ["\u201cYou can stay.\u201d", "\u201cOr you can go.\u201d"],
+    mark: "05:59",
+    caption: "The light is going.\nTake it now.",
+    action: {
+      kind: "take",
+      seconds: 4,
+      label: "Take the boat",
+      done: "You took it. The corridor lets you through.",
+      missed: "The lamp went out with your hand still open.",
+    },
   },
   {
     id: "dawn",
     image: "/images/dawn.jpg",
-    mark: "05:58",
-    lines: ["The windows go grey.", "The lamps switch off, one by one."],
+    mark: "06:00",
+    caption: "The windows go grey.",
+    dwell: 2.6,
   },
   {
     id: "book",
     image: "/images/atmo-hall.jpg",
-    mark: "06:00",
-    lines: ["One new line in the book.", "In a child's handwriting."],
+    mark: "06:01",
+    caption: "One new line in the book.\nA child's handwriting.",
+    dwell: 3.4,
   },
 ];
 
 export type Ending = {
-  key: "stayed" | "went";
+  key: "whole" | "owed" | "kept";
   label: string;
   headline: string;
   body: string[];
   signoff: string;
 };
 
-export const ENDINGS: Record<"stayed" | "went", Ending> = {
-  stayed: {
-    key: "stayed",
-    label: "You kept the light",
-    headline: "You stayed a minute longer.",
+export const ENDINGS: Record<Ending["key"], Ending> = {
+  whole: {
+    key: "whole",
+    label: "You walked out whole",
+    headline: "Nothing followed you.",
     body: [
-      "Twice the light almost died. Nobody asked you to hold it.",
-      "You are the one who remembers people used to being forgotten. The boat has your name on it.",
+      "The street was only a street. The wish stayed where you left it.",
+      "You will check the guest book once, years from now, and find the page missing.",
     ],
-    signoff: "\u2014 the last page of the guest book",
+    signoff: "\u2014 the last page, unsigned",
   },
-  went: {
-    key: "went",
-    label: "You let go",
-    headline: "You walked out.",
+  owed: {
+    key: "owed",
+    label: "You are owed something",
+    headline: "It kept the wish.",
     body: [
-      "The light fell and the corridor got longer and you did not chase it.",
-      "Letting go is a skill, not a verdict. The boat is still on the desk.",
+      "The hotel does not lose things. It keeps them until they are useful.",
+      "One night it will hand it back, very small and very warm, and you will already have said thank you.",
     ],
     signoff: "\u2014 the lamp, half asleep",
   },
+  kept: {
+    key: "kept",
+    label: "You are in the book",
+    headline: "Spelled exactly right.",
+    body: [
+      "In a child's handwriting, on a page that was blank when you arrived.",
+      "The next guest will read your name and think it is a story.",
+    ],
+    signoff: "\u2014 room 404, still occupied",
+  },
 };
 
-export function pickEnding(completed: number, slipped: number): Ending {
-  const stayed = completed >= 2 && slipped <= 2;
-  return stayed ? ENDINGS.stayed : ENDINGS.went;
+/** presence = how many times the night got closer. */
+export function pickEnding(presence: number): Ending {
+  if (presence >= 3) return ENDINGS.kept;
+  if (presence >= 1) return ENDINGS.owed;
+  return ENDINGS.whole;
 }
+
+export const PRESENCE_MAX = 4;
 
 /** Short fills for the bot. */
 export const BOT_WHISPERS: { title: string; text: string }[] = [
