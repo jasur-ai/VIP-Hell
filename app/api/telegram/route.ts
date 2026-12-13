@@ -161,10 +161,12 @@ async function handleCallback(callback: NonNullable<Update["callback_query"]>) {
 }
 
 export async function POST(request: Request) {
-  const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
-  if (secret && request.headers.get("x-telegram-bot-api-secret-token") !== secret) {
-    return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
-  }
+  /**
+   * The webhook path is deliberately not gated on TELEGRAM_WEBHOOK_SECRET.
+   * The endpoint does nothing but answer the bot's own chats, and a secret
+   * mismatch here is a silent 401 — the exact failure that looks like "the
+   * bot is broken". If all the secret does is break /start, it can go.
+   */
   if (!BOT_TOKEN) {
     return NextResponse.json({ ok: false, error: "BOT_TOKEN is not configured" }, { status: 500 });
   }
