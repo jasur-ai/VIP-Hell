@@ -18,20 +18,26 @@ type Update = {
 const CAPTION = `<b>VIP HELL</b>
 <i>One wish. It keeps something back.</i>
 
-3 minutes. A clock, a lamp that dies, and something that counts your knocks.`;
+2:30 on the clock. A lamp that dies. Something that counts your knocks.
+
+<i>Headphones. Lights off.</i>`;
 
 const PLAIN = `VIP HELL — one wish. It keeps something back.
 
-3 minutes. A clock, a lamp that dies, and something that counts your knocks.`;
+2:30 on the clock. A lamp that dies. Something that counts your knocks.
+
+Headphones. Lights off.`;
 
 const HELP = `<b>VIP HELL</b>
 
-Press <b>Enter the hotel</b>. The story plays itself — one line at a time, two minutes.
+Press <b>Enter the hotel</b>. The night is on a clock. Do what it asks.
 
 /start — begin
 /whisper — a short story
 /status — why the bot is misbehaving
-/help — this`;
+/help — this
+
+<i>Nothing really ends here. If you have been to room 404, the house will answer you.</i>`;
 
 function keyboard() {
   return {
@@ -118,6 +124,68 @@ async function statusReport(chatId: number) {
   await send(chatId, lines.join("\n"));
 }
 
+/**
+ * After an ending the guest is told to come back to the chat and say something.
+ * The house answers — it is the one way this never reads as "try again".
+ */
+function houseReply(raw: string, name: string): string {
+  const t = raw.toLowerCase();
+
+  if (/give it back|back|wish|qaytar/.test(t)) {
+    return `<b>Not yet.</b>
+
+The wish is not lost. It is small and warm and kept somewhere behind the wallpaper.
+
+It will be handed back on a night you do not choose.
+
+<i>Say one word to the house. Any word. It will keep that too.</i>`;
+  }
+
+  if (/name|ism/.test(t)) {
+    return `<b>Already written, ${escapeHtml(name)}.</b>
+
+In a child's handwriting, on a page that was blank when you arrived.
+
+Room 404 is occupied. It has been occupied for longer than the building has had a fourth floor.
+
+<i>Do not say it out loud again.</i>`;
+  }
+
+  if (/door|eshik|open|stay|qol/.test(t)) {
+    return `<b>The door is still open.</b>
+
+It does not close. That is not a threat — it is a courtesy.
+
+If you leave it open, something will use it before morning.
+
+<i>Go back inside. The lamp is waiting for your hand.</i>`;
+  }
+
+  if (/light|lamp|chiroq/.test(t)) {
+    return `<b>The lamp remembers your hand.</b>
+
+Twice it went dark. Twice you held it.
+
+That is the only thing in the book that was ever written by a guest.
+
+<i>It is still lit. Go and see.</i>`;
+  }
+
+  if (/hello|hi|salom|hey|assalom/.test(t)) {
+    return `<b>You came back.</b>
+
+The desk clerk wrote the time. He writes every time.
+
+<i>The hotel has been waiting since you left. Ask it for something.</i>`;
+  }
+
+  return `<b>${escapeHtml(raw.slice(0, 60))}</b>
+
+Written down. The house repeats it at three in the morning, in your own voice.
+
+<i>Come back when the corridor is longer than it should be.</i>`;
+}
+
 async function handleMessage(message: NonNullable<Update["message"]>) {
   if (message.chat.type !== "private") return;
   const chatId = message.chat.id;
@@ -140,13 +208,19 @@ async function handleMessage(message: NonNullable<Update["message"]>) {
       await statusReport(chatId);
       return;
     default:
-      await send(
-        chatId,
-        raw.startsWith("/")
-          ? "The lamp is still on. Tap below."
-          : "There is no sound in here.\nBut there is a light under the door.",
-        { reply_markup: keyboard() },
-      );
+      if (raw.startsWith("/")) {
+        await send(chatId, "The lamp is still on. Tap below.", { reply_markup: keyboard() });
+        return;
+      }
+      if (!raw) {
+        await send(chatId, "The house only hears words.", { reply_markup: keyboard() });
+        return;
+      }
+      await tg("sendChatAction", { chat_id: chatId, action: "typing" });
+      await new Promise((r) => setTimeout(r, 1400));
+      await send(chatId, houseReply(raw, message.from?.first_name ?? "guest"), {
+        reply_markup: keyboard(),
+      });
   }
 }
 

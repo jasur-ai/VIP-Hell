@@ -5,7 +5,7 @@ import { pickEnding } from "@/lib/story";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Body = { initData?: string; presence?: number; wish?: string };
+type Body = { initData?: string; presence?: number; wish?: string; ranOut?: boolean };
 
 export async function POST(request: Request) {
   let body: Body;
@@ -29,7 +29,8 @@ export async function POST(request: Request) {
 
   const presence = Math.max(0, Math.min(9, Number(body.presence ?? 0) || 0));
   const wish = (body.wish ?? "").trim().slice(0, 40);
-  const ending = pickEnding(presence);
+  const ranOut = Boolean(body.ranOut);
+  const ending = pickEnding(presence, ranOut);
 
   const delivered = verified.user?.id
     ? await tg("sendMessage", {
@@ -44,6 +45,9 @@ export async function POST(request: Request) {
           ...ending.body.map((p) => escapeHtml(p)),
           "",
           `<i>${escapeHtml(ending.signoff)}</i>`,
+          "",
+          `🕯 <b>The night is not over.</b>`,
+          escapeHtml(ending.rite),
         ].join("\n"),
         reply_markup: {
           inline_keyboard: [[{ text: "🚪 Again", web_app: { url: `${APP_URL}/` } }]],
@@ -65,5 +69,5 @@ export async function POST(request: Request) {
 }
 
 export async function GET() {
-  return NextResponse.json({ ok: true, message: "POST initData + presence + wish" });
+  return NextResponse.json({ ok: true, message: "POST initData + presence + wish + ranOut" });
 }

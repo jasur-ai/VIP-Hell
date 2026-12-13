@@ -1,40 +1,42 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FRAMES, PRESENCE_MAX, pickEnding, type Ending, type Frame } from "@/lib/story";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { FRAMES, NIGHT_SECONDS, PRESENCE_MAX, pickEnding, type Ending, type Frame } from "@/lib/story";
 import { getWebApp, haptic, notify, shareText, vibrate } from "@/lib/telegram-web";
 import {
   doorCreak,
   footsteps,
   heartbeatPulse,
   isRunning,
+  jumpScare,
   judgmentToll,
   setTension,
   startAmbience,
+  startRitual,
   stopAmbience,
+  stopRitual,
   thump,
+  tick,
+  toll,
   whisperSweep,
+  whisperVoice,
 } from "@/lib/audio";
 import { Grain, useTelegramChrome } from "@/components/Chrome";
 
 type Phase = "open" | "play" | "end";
 type Verdict = "hit" | "miss" | null;
 
-const MISS_LINE = "It took a step closer.";
-const BEAT_MS = 900;
-
-function clockSeconds(seconds: number) {
+function mmss(seconds: number) {
   const s = Math.max(0, Math.ceil(seconds));
-  return `00:${String(s).padStart(2, "0")}`;
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
 /**
- * One night at the hotel, played rather than read.
+ * One night at the hotel.
  *
- * Each frame is one picture, one line, and — mostly — one thing to do before
- * the countdown closes: hold a dying lamp, knock back, say a spell while the
- * black words burn, take the boat before the light goes. Miss and the presence
- * meter fills. Miss enough and it keeps you.
+ * A single clock runs the whole time. Actions burn it or buy it back. Three
+ * rituals interrupt the game and turn it into a rite. Two frames cut hard.
+ * It never ends with "try again" — it ends by sending you to the chat.
  */
 export default function HellApp() {
   const { inTelegram } = useTelegramChrome();
@@ -47,18 +49,24 @@ export default function HellApp() {
   const [delivery, setDelivery] = useState<"idle" | "sent" | "local">("idle");
   const [sound, setSound] = useState(false);
   const [wish, setWish] = useState("");
+  const [night, setNight] = useState(NIGHT_SECONDS);
 
-  /* action state */
-  const [left, setLeft] = useState(0); // seconds on the clock
-  const [progress, setProgress] = useState(0); // 0..1 hold fill
+  /* action */
+  const [left, setLeft] = useState(0);
+  const [progress, setProgress] = useState(0);
   const [done, setDone] = useState(false);
   const [taps, setTaps] = useState(0);
   const [spellIdx, setSpellIdx] = useState(-1);
   const [flash, setFlash] = useState(0);
   const [draft, setDraft] = useState("");
 
+  /* ritual */
+  const [riteLine, setRiteLine] = useState(0);
+  const [riteOpen, setRiteOpen] = useState(false);
+
   const initData = useRef("");
   const raf = useRef<number | null>(null);
+  const nightRaf = useRef<number | null>(null);
   const deadline = useRef(0);
   const holdStart = useRef(0);
   const holdingRef = useRef(false);
@@ -66,11 +74,25 @@ export default function HellApp() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const spellRef = useRef(-1);
+  const nightRef = useRef(NIGHT_SECONDS);
+  const lastTick = useRef(0);
+  const pausedRef = useRef(false);
 
   const frame: Frame = FRAMES[Math.min(index, FRAMES.length - 1)];
   const total = FRAMES.length;
   const action = frame.action;
   const caption = frame.caption.replace("{wish}", wish || "something");
+  const rite = frame.ritual
+    ? {
+        ...frame.ritual,
+        lines: frame.ritual.lines.map((l) => l.replace("{wish}", wish || "something")),
+      }
+    : null;
+
+  const presenceRef = useRef(0);
+  useEffect(() => {
+    presenceRef.current = presence;
+  }, [presence]);
 
   const clearTimers = useCallback(() => {
     if (raf.current) cancelAnimationFrame(raf.current);
@@ -81,39 +103,31 @@ export default function HellApp() {
 
   const strike = useCallback((amount = 1) => {
     setPresence((p) => Math.min(PRESENCE_MAX, p + amount));
+    nightRef.current = Math.max(0, nightRef.current - 5);
     vibrate([90, 60, 160]);
     notify("error");
-    thump(0.9);
+    jumpScare();
     setFlash(Date.now());
     if (flashTimer.current) clearTimeout(flashTimer.current);
     flashTimer.current = setTimeout(() => setFlash(0), 900);
   }, []);
 
-  /* ---------------- preload ---------------- */
-
-  useEffect(() => {
-    const from = phase === "open" ? 0 : Math.max(0, index - 1);
-    for (const f of FRAMES.slice(from, from + 3)) {
-      const img = new window.Image();
-      img.src = f.image;
-    }
-  }, [index, phase]);
-
   /* ---------------- sound ---------------- */
 
   const enableSound = useCallback(() => {
     if (isRunning()) return;
-    startAmbience(0.18);
+    startAmbience(0.2);
     setSound(true);
   }, []);
 
   const toggleSound = useCallback(() => {
     if (isRunning()) {
       stopAmbience();
+      stopRitual();
       setSound(false);
       return;
     }
-    startAmbience(0.18);
+    startAmbience(0.2);
     setSound(true);
   }, []);
 
@@ -123,21 +137,18 @@ export default function HellApp() {
     };
   }, []);
 
-  useEffect(() => {
-    if (phase !== "play") return;
-    const wait = 0.62 - ((frame.action ? 1 : 0) + (frame.dwell === undefined ? 1 : 0)) * 0.12;
-    setTension(Math.min(0.95, Math.max(0.3, wait)));
-  }, [frame, phase]);
-
-  /* ---------------- flow ---------------- */
+  /* ---------------- the night clock ---------------- */
 
   const finish = useCallback(
-    (finalPresence: number) => {
-      const result = pickEnding(finalPresence);
+    (ranOut: boolean) => {
+      if (nightRaf.current) cancelAnimationFrame(nightRaf.current);
+      nightRaf.current = null;
+      const result = pickEnding(presenceRef.current, ranOut);
       setEnding(result);
       setPhase("end");
       judgmentToll();
-      vibrate([60, 90, 60, 90, 140]);
+      stopRitual();
+      vibrate(ranOut ? [140, 80, 140, 80, 240] : [60, 90, 60, 90, 140]);
 
       const data = initData.current || getWebApp()?.initData || "";
       if (!data) {
@@ -147,7 +158,7 @@ export default function HellApp() {
       fetch("/api/miniapp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ initData: data, presence: finalPresence, wish }),
+        body: JSON.stringify({ initData: data, presence: presenceRef.current, wish, ranOut }),
       })
         .then((r) => r.json())
         .then((j: { ok?: boolean; delivered?: boolean }) =>
@@ -158,10 +169,37 @@ export default function HellApp() {
     [wish],
   );
 
-  const presenceRef = useRef(0);
   useEffect(() => {
-    presenceRef.current = presence;
-  }, [presence]);
+    if (phase !== "play" || riteOpen) return;
+    pausedRef.current = false;
+    let prev = performance.now();
+    const step = (now: number) => {
+      const dt = (now - prev) / 1000;
+      prev = now;
+      if (!pausedRef.current) {
+        nightRef.current = Math.max(0, nightRef.current - dt);
+        setNight(nightRef.current);
+
+        const whole = Math.ceil(nightRef.current);
+        if (whole !== lastTick.current) {
+          lastTick.current = whole;
+          if (whole <= 10 && whole > 0) tick(whole <= 3);
+        }
+        if (nightRef.current <= 0) {
+          finish(true);
+          return;
+        }
+      }
+      nightRaf.current = requestAnimationFrame(step);
+    };
+    nightRaf.current = requestAnimationFrame(step);
+    return () => {
+      if (nightRaf.current) cancelAnimationFrame(nightRaf.current);
+      nightRaf.current = null;
+    };
+  }, [phase, riteOpen, finish]);
+
+  /* ---------------- frame navigation ---------------- */
 
   const next = useCallback(() => {
     clearTimers();
@@ -171,14 +209,14 @@ export default function HellApp() {
     setProgress(0);
     setSpellIdx(-1);
     resolvedRef.current = false;
+    setRiteOpen(false);
     if (index + 1 >= total) {
-      finish(presenceRef.current);
+      finish(false);
       return;
     }
     setIndex((v) => v + 1);
   }, [clearTimers, finish, index, total]);
 
-  /** Shared resolution for every timed action. */
   const resolve = useCallback(
     (hit: boolean) => {
       if (resolvedRef.current) return;
@@ -188,16 +226,17 @@ export default function HellApp() {
       setDone(hit);
       setVerdict(hit ? "hit" : "miss");
       if (hit) {
+        nightRef.current = Math.min(NIGHT_SECONDS, nightRef.current + 3);
         haptic("heavy");
         vibrate([40, 60, 40]);
         whisperSweep(0.5);
       }
-      timer.current = setTimeout(next, hit ? 1250 : 1900);
+      timer.current = setTimeout(next, hit ? 1250 : 2100);
     },
     [clearTimers, next],
   );
 
-  /** Tight loop for whatever countdown this frame owns. */
+  /** rAF loop for the countdown of the current action. */
   const loop = useCallback(() => {
     if (!action || phase !== "play" || resolvedRef.current) return;
     const now = performance.now();
@@ -209,7 +248,6 @@ export default function HellApp() {
       if (holdingRef.current) {
         const held = now - holdStart.current;
         setProgress(Math.min(1, held / span));
-
         if (action.kind === "spell") {
           const i = Math.min(
             action.words.length - 1,
@@ -218,16 +256,15 @@ export default function HellApp() {
           if (i !== spellRef.current) {
             spellRef.current = i;
             setSpellIdx(i);
-            whisperSweep(0.35);
-            vibrate(24);
+            whisperVoice(0.6);
+            vibrate(26);
           }
         }
-
         if (held >= span) {
           resolve(true);
           return;
         }
-        if (Math.random() < 0.06) heartbeatPulse(0.4);
+        if (Math.random() < 0.05) heartbeatPulse(0.45);
       }
     }
 
@@ -258,7 +295,6 @@ export default function HellApp() {
     if (held >= needed * 0.94) {
       resolve(true);
     } else if (held > 300) {
-      /* let go and it lets go: the night takes a step closer */
       strike();
       resolve(false);
     }
@@ -273,6 +309,24 @@ export default function HellApp() {
     if (count >= action.taps) resolve(true);
   }, [action, resolve, taps]);
 
+  /** Memory count: land on exactly N. One tap too many and it notices. */
+  const count = useCallback(
+    (target: number) => {
+      if (!action || action.kind !== "count" || resolvedRef.current) return;
+      const next_ = taps + 1;
+      setTaps(next_);
+      haptic("light");
+      thump(0.32);
+      if (next_ === target) {
+        resolve(true);
+      } else if (next_ > target) {
+        strike();
+        resolve(false);
+      }
+    },
+    [action, resolve, strike, taps],
+  );
+
   const take = useCallback(() => {
     if (!action || action.kind !== "take" || resolvedRef.current) return;
     resolve(true);
@@ -283,7 +337,8 @@ export default function HellApp() {
     resolvedRef.current = true;
     setWish((draft || "something").trim().slice(0, 40));
     haptic("heavy");
-    whisperSweep(0.6);
+    whisperVoice(0.9);
+    toll(0.5);
     setDone(true);
     setVerdict("hit");
     timer.current = setTimeout(next, 1100);
@@ -295,6 +350,22 @@ export default function HellApp() {
     if (phase !== "play") return;
     clearTimers();
     resolvedRef.current = false;
+
+    /* a cut: no warning, just closer */
+    if (frame.jolt) {
+      jumpScare();
+      vibrate([0, 120, 60, 180]);
+    }
+
+    /* a ritual: the game stops */
+    if (rite) {
+      setRiteOpen(true);
+      setRiteLine(0);
+      startRitual(0.7);
+      return;
+    }
+    stopRitual();
+
     setLeft(action && action.kind !== "wish" ? action.seconds : 0);
     setProgress(0);
     setSpellIdx(-1);
@@ -311,7 +382,39 @@ export default function HellApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, phase]);
 
-  /* ---------------- begin / restart / share ---------------- */
+  /* ritual lines, revealed on their own */
+  useEffect(() => {
+    if (!riteOpen || !rite) return;
+    pausedRef.current = true;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    rite.lines.forEach((_, i) => {
+      timers.push(
+        setTimeout(
+          () => {
+            setRiteLine(i);
+            toll(0.3);
+            vibrate(30);
+          },
+          900 + i * 2100,
+        ),
+      );
+    });
+    timers.push(
+      setTimeout(() => {
+        pausedRef.current = false;
+        setRiteOpen(false);
+        next();
+      }, rite.seconds * 1000),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [riteOpen, rite, next]);
+
+  useEffect(() => {
+    if (phase !== "play") return;
+    setTension(Math.min(0.95, 0.35 + (1 - nightRef.current / NIGHT_SECONDS) * 0.6));
+  }, [night, phase]);
+
+  /* ---------------- begin / restart ---------------- */
 
   const begin = useCallback(() => {
     haptic("heavy");
@@ -319,46 +422,33 @@ export default function HellApp() {
     enableSound();
     doorCreak();
     footsteps(3);
+    nightRef.current = NIGHT_SECONDS;
+    setNight(NIGHT_SECONDS);
     setPhase("play");
     setIndex(0);
   }, [enableSound]);
 
-  const restart = useCallback(() => {
-    haptic("light");
-    clearTimers();
-    setPhase("open");
-    setIndex(0);
-    setPresence(0);
-    setVerdict(null);
-    setDone(false);
-    setTaps(0);
-    setProgress(0);
-    setWish("");
-    setDraft("");
-    setEnding(null);
-    setDelivery("idle");
-    setFlash(0);
-    resolvedRef.current = false;
-  }, [clearTimers]);
-
-  const share = useCallback(() => {
-    if (!ending) return;
-    shareText(`VIP HELL — ${ending.label}.\n\nOne night. One wish. A lamp you have to hold.`);
+  const leave = useCallback(() => {
+    shareText(
+      ending
+        ? `VIP HELL — ${ending.label}.\n\n${ending.rite}`
+        : "VIP HELL — one wish. It keeps something back.",
+    );
   }, [ending]);
 
   useEffect(() => {
     return () => {
       clearTimers();
       if (flashTimer.current) clearTimeout(flashTimer.current);
+      if (nightRaf.current) cancelAnimationFrame(nightRaf.current);
+      stopRitual();
     };
   }, [clearTimers]);
 
   /* ---------------- render ---------------- */
 
-  const timeColor = useMemo(() => {
-    if (!action || action.kind === "wish") return "";
-    return left <= 2 ? "urgent" : "";
-  }, [action, left]);
+  const urgent = night <= 20;
+  const actionUrgent = action && action.kind !== "wish" && left <= 2;
 
   return (
     <>
@@ -380,17 +470,19 @@ export default function HellApp() {
           <span className="open-body">
             <span className="open-mark">VIP HELL · 03:12</span>
             <span className="open-a">One wish.</span>
-            <span className="open-b">The hotel grants it tonight. It keeps something back.</span>
+            <span className="open-b">
+              The hotel grants it tonight. It keeps something back.
+            </span>
           </span>
           <span className="open-foot">
             <span className="open-cta">Tap to begin</span>
-            <span className="open-sub">3 minutes · headphones · lights off</span>
+            <span className="open-sub">the night is 2:30 long · headphones</span>
           </span>
         </button>
       )}
 
       {phase === "play" && (
-        <main className="stage">
+        <main className={`stage ${frame.jolt ? "cut" : ""}`}>
           <div className="plate" key={frame.id}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={frame.image} alt="" />
@@ -403,8 +495,9 @@ export default function HellApp() {
           </div>
 
           <div className="hud" aria-hidden>
+            <span className={`hud-clock ${urgent ? "urgent" : ""}`}>{mmss(night)}</span>
             {frame.mark && <span className="hud-mark">{frame.mark}</span>}
-            <span className="hud-presence" data-n={presence}>
+            <span className="hud-presence">
               {Array.from({ length: PRESENCE_MAX }, (_, i) => (
                 <i key={i} data-lit={i < presence} />
               ))}
@@ -418,12 +511,9 @@ export default function HellApp() {
               ))}
             </p>
 
-            {/* ---------- hold the light ---------- */}
             {action?.kind === "hold" && (
               <div className="act-wrap">
-                {!done && (
-                  <div className={`clock ${timeColor}`}>{clockSeconds(left)}</div>
-                )}
+                {!done && <div className={`clock ${actionUrgent ? "urgent" : ""}`}>{left.toFixed(1)}</div>}
                 <button
                   className={`hold-btn ${progress > 0 ? "on" : ""} ${done ? "ok" : verdict === "miss" ? "bad" : ""}`}
                   onPointerDown={startHold}
@@ -444,10 +534,9 @@ export default function HellApp() {
               </div>
             )}
 
-            {/* ---------- knock back ---------- */}
             {action?.kind === "knock" && (
               <div className="act-wrap">
-                <div className={`clock ${timeColor}`}>{clockSeconds(left)}</div>
+                <div className={`clock ${actionUrgent ? "urgent" : ""}`}>{left.toFixed(1)}</div>
                 <button
                   className={`big-btn ${taps ? "on" : ""} ${done ? "ok" : ""}`}
                   onClick={knock}
@@ -461,18 +550,34 @@ export default function HellApp() {
                   </span>
                 </button>
                 <p className={`verdict ${verdict ?? ""}`}>
-                  {verdict === "hit" ? action.done : verdict === "miss" ? action.missed : "every tap, before the clock dies"}
+                  {verdict === "hit" ? action.done : verdict === "miss" ? action.missed : action.holding}
                 </p>
               </div>
             )}
 
-            {/* ---------- the spell ---------- */}
+            {action?.kind === "count" && (
+              <div className="act-wrap">
+                <div className={`clock ${actionUrgent ? "urgent" : ""}`}>{left.toFixed(1)}</div>
+                <button
+                  className={`big-btn ${taps ? "on" : ""} ${done ? "ok" : ""}`}
+                  onClick={() => count(action.taps)}
+                  type="button"
+                >
+                  <span className="big-label">{action.label}</span>
+                  <span className="count-face">{taps || "—"}</span>
+                </button>
+                <p className={`verdict ${verdict ?? ""}`}>
+                  {verdict === "hit" ? action.done : verdict === "miss" ? action.missed : action.holding}
+                </p>
+              </div>
+            )}
+
             {action?.kind === "spell" && (
               <div className="act-wrap">
-                {!done && <div className={`clock ${timeColor}`}>{clockSeconds(left)}</div>}
+                {!done && <div className={`clock ${actionUrgent ? "urgent" : ""}`}>{left.toFixed(1)}</div>}
                 <div className="spell" aria-hidden>
                   {action.words.map((w, i) => (
-                    <span key={w} className="spell-word" data-on={i <= spellIdx}>
+                    <span key={`${w}-${i}`} className="spell-word" data-on={i <= spellIdx}>
                       {w}
                     </span>
                   ))}
@@ -492,15 +597,14 @@ export default function HellApp() {
                   <span className="hold-label">{done ? "said" : action.label}</span>
                 </button>
                 <p className={`verdict ${verdict ?? ""}`}>
-                  {verdict === "hit" ? action.done : verdict === "miss" ? action.missed : "do not let go"}
+                  {verdict === "hit" ? action.done : verdict === "miss" ? action.missed : action.holding}
                 </p>
               </div>
             )}
 
-            {/* ---------- take it ---------- */}
             {action?.kind === "take" && (
               <div className="act-wrap">
-                {!done && <div className={`clock ${timeColor}`}>{clockSeconds(left)}</div>}
+                {!done && <div className={`clock ${actionUrgent ? "urgent" : ""}`}>{left.toFixed(1)}</div>}
                 <button
                   className={`big-btn ${done ? "ok" : ""} urgent-btn`}
                   onClick={take}
@@ -509,12 +613,11 @@ export default function HellApp() {
                   <span className="big-label">{done ? "taken" : action.label}</span>
                 </button>
                 <p className={`verdict ${verdict ?? ""}`}>
-                  {verdict === "hit" ? action.done : verdict === "miss" ? action.missed : "now"}
+                  {verdict === "hit" ? action.done : verdict === "miss" ? action.missed : action.holding}
                 </p>
               </div>
             )}
 
-            {/* ---------- the wish ---------- */}
             {action?.kind === "wish" && (
               <div className="act-wrap wish">
                 <input
@@ -533,11 +636,27 @@ export default function HellApp() {
                   <span className="big-label">{done ? "heard" : action.label}</span>
                 </button>
                 <p className={`verdict ${verdict ?? ""}`}>
-                  {verdict === "hit" ? "It wrote it down." : "one line only. be exact."}
+                  {verdict === "hit" ? "It wrote it down." : "one line. be exact."}
                 </p>
               </div>
             )}
           </div>
+
+          {riteOpen && rite && (
+            <div className="rite" onClick={() => undefined}>
+              <div className="rite-inner" key={frame.id}>
+                <p className="rite-title">{rite.title}</p>
+                {rite.lines.map((l, i) => (
+                  <p key={l} className="rite-line" data-on={i <= riteLine}>
+                    {l}
+                  </p>
+                ))}
+                <span className="rite-mark" aria-hidden>
+                  {frame.mark}
+                </span>
+              </div>
+            </div>
+          )}
         </main>
       )}
 
@@ -550,19 +669,27 @@ export default function HellApp() {
               <p key={p}>{p}</p>
             ))}
           </div>
+          {wish && <p className="finish-wish">You wished for “{wish}”.</p>}
           <p className="finish-sign">{ending.signoff}</p>
+
+          <div className="finish-rite">
+            <span className="finish-rite-k">the night is not over</span>
+            <p>{ending.rite}</p>
+          </div>
+
           <div className="finish-actions">
-            <button className="act primary" onClick={share} type="button">
-              Send to a friend
-            </button>
-            <button className="act" onClick={restart} type="button">
-              Again
+            <button className="act primary" onClick={leave} type="button">
+              Open the chat
             </button>
           </div>
           <p className="finish-note">
-            {delivery === "sent" && "A copy is waiting in your chat."}
-            {delivery === "local" && (inTelegram ? "This screen only." : "Open @viphellbot in Telegram.")}
-            {delivery === "idle" && "Fiction."}
+            {delivery === "sent"
+              ? "It is waiting in your chat."
+              : delivery === "local"
+                ? inTelegram
+                  ? "Say it in the chat. It hears that."
+                  : "Open @viphellbot in Telegram."
+                : "Fiction."}
           </p>
         </main>
       )}

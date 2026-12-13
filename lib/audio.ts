@@ -320,3 +320,195 @@ export function thump(strength = 0.7) {
   osc.start(now);
   osc.stop(now + 0.55);
 }
+
+/* ==========================================================================
+   Ritual bed — for the moments that stop being a game and become a rite.
+   Slow cello-ish pulse, breath, a bell that never quite decays.
+   ========================================================================== */
+
+let ritualNodes: Array<() => void> = [];
+
+/** Looping ritual layer. intensity 0..1. */
+export function startRitual(intensity = 0.5) {
+  const c = context();
+  if (!c || !master) return;
+  if (ritualNodes.length) return;
+  const now = c.currentTime;
+  const bus = c.createGain();
+  bus.gain.setValueAtTime(0, now);
+  bus.gain.linearRampToValueAtTime(0.5 + intensity * 0.5, now + 2.1);
+  bus.connect(master);
+
+  // low menacing pulse, like a bowed string with too much rosin
+  const osc = c.createOscillator();
+  osc.type = "sawtooth";
+  osc.frequency.value = 43.65;
+  const sub = c.createOscillator();
+  sub.type = "sine";
+  sub.frequency.value = 87.3;
+  const lp = c.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.value = 260;
+  lp.Q.value = 3.5;
+  const pg = c.createGain();
+  pg.gain.value = 0.16;
+
+  const lfo = c.createOscillator();
+  lfo.frequency.value = 0.18 + intensity * 0.3;
+  const lfoGain = c.createGain();
+  lfoGain.gain.value = 190;
+  lfo.connect(lfoGain).connect(lp.frequency);
+
+  osc.connect(lp);
+  sub.connect(lp);
+  lp.connect(pg).connect(bus);
+
+  // breath: filtered noise, slow swell
+  const breath = c.createBufferSource();
+  breath.buffer = noise(c);
+  breath.loop = true;
+  const bp = c.createBiquadFilter();
+  bp.type = "bandpass";
+  bp.frequency.value = 620;
+  bp.Q.value = 0.7;
+  const bg = c.createGain();
+  bg.gain.value = 0.055;
+  const bgLfo = c.createOscillator();
+  bgLfo.frequency.value = 0.11;
+  const bgLfoGain = c.createGain();
+  bgLfoGain.gain.value = 0.045;
+  bgLfo.connect(bgLfoGain).connect(bg.gain);
+  breath.connect(bp).connect(bg).connect(bus);
+
+  osc.start();
+  sub.start();
+  lfo.start();
+  breath.start();
+  bgLfo.start();
+
+  const stop = () => {
+    const t = c.currentTime;
+    try {
+      bus.gain.cancelScheduledValues(t);
+      bus.gain.setValueAtTime(bus.gain.value, t);
+      bus.gain.linearRampToValueAtTime(0, t + 1.4);
+      osc.stop(t + 1.5);
+      sub.stop(t + 1.5);
+      lfo.stop(t + 1.5);
+      breath.stop(t + 1.5);
+      bgLfo.stop(t + 1.5);
+    } catch {
+      /* noop */
+    }
+  };
+  ritualNodes = [stop];
+}
+
+export function stopRitual() {
+  ritualNodes.forEach((fn) => fn());
+  ritualNodes = [];
+}
+
+/** Hard cut: the frame jumps and something is suddenly much closer. */
+export function jumpScare() {
+  const c = context();
+  if (!c || !master) return;
+  const now = c.currentTime;
+
+  // noise burst through a swept filter — the "edit"
+  const src = c.createBufferSource();
+  src.buffer = noise(c);
+  const bp = c.createBiquadFilter();
+  bp.type = "bandpass";
+  bp.frequency.setValueAtTime(2400, now);
+  bp.frequency.exponentialRampToValueAtTime(180, now + 0.6);
+  bp.Q.value = 1.4;
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.linearRampToValueAtTime(0.85, now + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.75);
+  src.connect(bp).connect(g).connect(master);
+  src.start(now);
+  src.stop(now + 0.8);
+
+  // dissonant hit underneath
+  [112, 119, 158].forEach((f, i) => {
+    const o = c.createOscillator();
+    o.type = "sawtooth";
+    o.frequency.value = f;
+    const og = c.createGain();
+    og.gain.setValueAtTime(0, now);
+    og.gain.linearRampToValueAtTime(0.12 - i * 0.02, now + 0.01);
+    og.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
+    const f2 = c.createBiquadFilter();
+    f2.type = "lowpass";
+    f2.frequency.value = 900;
+    o.connect(f2).connect(og).connect(master!);
+    o.start(now);
+    o.stop(now + 1.2);
+  });
+}
+
+/** A single struck bell. Long, sour decay. */
+export function toll(strength = 0.6) {
+  const c = context();
+  if (!c || !master) return;
+  const now = c.currentTime;
+  [196, 294, 392.5, 466].forEach((f, i) => {
+    const o = c.createOscillator();
+    o.type = "sine";
+    o.frequency.value = f * (1 + i * 0.004);
+    const g = c.createGain();
+    const amp = (0.3 / (i + 1)) * strength;
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(amp, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 5.5 - i * 0.6);
+    o.connect(g).connect(master!);
+    const send = c.createGain();
+    send.gain.value = 0.5;
+    g.connect(send);
+    if (wet) send.connect(wet);
+    o.start(now);
+    o.stop(now + 6);
+  });
+}
+
+/** A short tick under a countdown. Quiet on purpose. */
+export function tick(strong = false) {
+  const c = context();
+  if (!c || !master) return;
+  const now = c.currentTime;
+  const o = c.createOscillator();
+  o.type = "square";
+  o.frequency.value = strong ? 1800 : 1300;
+  const g = c.createGain();
+  g.gain.setValueAtTime(0, now);
+  g.gain.linearRampToValueAtTime(strong ? 0.075 : 0.04, now + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+  o.connect(g).connect(master);
+  o.start(now);
+  o.stop(now + 0.12);
+}
+
+/** A voice just under the mix — no words, only the shape of one. */
+export function whisperVoice(strength = 0.5) {
+  const c = context();
+  if (!c || !master) return;
+  const now = c.currentTime;
+  const src = c.createBufferSource();
+  src.buffer = noise(c);
+  src.playbackRate.value = 0.5 + Math.random() * 0.3;
+  const bp = c.createBiquadFilter();
+  bp.type = "bandpass";
+  bp.frequency.setValueAtTime(700, now);
+  bp.frequency.linearRampToValueAtTime(1500, now + 0.5);
+  bp.frequency.linearRampToValueAtTime(520, now + 1.5);
+  bp.Q.value = 6;
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.linearRampToValueAtTime(0.2 * strength, now + 0.35);
+  g.gain.linearRampToValueAtTime(0.0001, now + 1.9);
+  src.connect(bp).connect(g).connect(master);
+  src.start(now);
+  src.stop(now + 2);
+}
