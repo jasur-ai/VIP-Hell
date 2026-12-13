@@ -357,12 +357,39 @@ export default function HellApp() {
       vibrate([0, 120, 60, 180]);
     }
 
-    /* a ritual: the game stops */
-    if (rite) {
+    /* a ritual: the game stops, the plate goes to ink, the lines burn in */
+    if (frame.ritual) {
       setRiteOpen(true);
       setRiteLine(0);
+      pausedRef.current = true;
       startRitual(0.7);
-      return;
+      const marks: ReturnType<typeof setTimeout>[] = [];
+      frame.ritual.lines.forEach((_, i) => {
+        marks.push(
+          setTimeout(
+            () => {
+              setRiteLine(i);
+              toll(0.3);
+              vibrate(30);
+            },
+            1000 + i * 2200,
+          ),
+        );
+      });
+      marks.push(
+        setTimeout(
+          () => {
+            pausedRef.current = false;
+            setRiteOpen(false);
+            next();
+          },
+          frame.ritual.seconds * 1000,
+        ),
+      );
+      return () => {
+        marks.forEach(clearTimeout);
+        stopRitual();
+      };
     }
     stopRitual();
 
@@ -381,33 +408,6 @@ export default function HellApp() {
     return clearTimers;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, phase]);
-
-  /* ritual lines, revealed on their own */
-  useEffect(() => {
-    if (!riteOpen || !rite) return;
-    pausedRef.current = true;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    rite.lines.forEach((_, i) => {
-      timers.push(
-        setTimeout(
-          () => {
-            setRiteLine(i);
-            toll(0.3);
-            vibrate(30);
-          },
-          900 + i * 2100,
-        ),
-      );
-    });
-    timers.push(
-      setTimeout(() => {
-        pausedRef.current = false;
-        setRiteOpen(false);
-        next();
-      }, rite.seconds * 1000),
-    );
-    return () => timers.forEach(clearTimeout);
-  }, [riteOpen, rite, next]);
 
   useEffect(() => {
     if (phase !== "play") return;
