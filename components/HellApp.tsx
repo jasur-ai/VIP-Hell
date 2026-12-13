@@ -17,10 +17,18 @@ import { Grain, useTelegramChrome } from "@/components/Chrome";
 
 type Phase = "open" | "play" | "end";
 
+/** How long each caption stays before it lets the next one in. */
+const LINE_MS = 3000;
+/** Pause on the last caption of a frame before moving on. */
+const LAST_MS = 1900;
+
 /**
  * A film, not a page.
- * One line on screen at a time. Tap anywhere to let the next one in.
- * No scrolling, no reading ahead, nothing to solve.
+ *
+ * The picture fills the screen. A whisper of text sits under it and moves on by
+ * itself. The night only ever stops for one thing: a finger that has to stay
+ * down to keep the light alive. Nothing to read ahead, nothing to scroll,
+ * nothing to solve.
  */
 export default function HellApp() {
   const { inTelegram } = useTelegramChrome();
@@ -44,18 +52,28 @@ export default function HellApp() {
   const lastT = useRef(0);
   const doneRef = useRef(false);
   const initData = useRef("");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const beat = BEATS[Math.min(beatIndex, BEATS.length - 1)];
   const total = BEATS.length;
   const currentLine = beat.lines[Math.min(lineIndex, beat.lines.length - 1)];
-  const linesLeft = lineIndex < beat.lines.length;
+  const linesLeft = lineIndex < beat.lines.length - 1;
   const canLeave = !beat.hold || held;
   const showHold = Boolean(beat.hold) && !held && !linesLeft;
-  const showTap = !showHold;
 
   useEffect(() => {
     initData.current = getWebApp()?.initData ?? "";
   }, []);
+
+  /* ---------------- preload, three frames ahead ---------------- */
+
+  useEffect(() => {
+    const from = phase === "open" ? 0 : Math.max(0, beatIndex - 1);
+    for (const b of BEATS.slice(from, from + 3)) {
+      const img = new window.Image();
+      img.src = b.image;
+    }
+  }, [beatIndex, phase]);
 
   /* ---------------- sound ---------------- */
 
@@ -87,6 +105,76 @@ export default function HellApp() {
 
   /* ---------------- flow ---------------- */
 
+  const finish = useCallback(() => {
+    const result = pickEnding(completed, slipped);
+    setEnding(result);
+    setPhase("end");
+    judgmentToll();
+    vibrate([60, 90, 60, 90, 140]);
+    notify("success");
+
+    const data = initData.current || getWebApp()?.initData || "";
+    if (!data) {
+      setDelivery("local");
+      return;
+    }
+    fetch("/api/miniapp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ initData: data, completed, slipped }),
+    })
+      .then((r) => r.json())
+      .then((j: { ok?: boolean; delivered?: boolean }) =>
+        setDelivery(j.ok && j.delivered ? "sent" : "local"),
+      )
+      .catch(() => setDelivery("local"));
+  }, [completed, slipped]);
+
+  const nextBeat = useCallback(() => {
+    if (beatIndex + 1 >= total) {
+      finish();
+      return;
+    }
+    setBeatIndex((v) => v + 1);
+    setLineIndex(0);
+    setHeld(false);
+    holdMs.current = 0;
+    setHoldProgress(0);
+    setHoldNote("");
+    doneRef.current = false;
+  }, [beatIndex, finish, total]);
+
+  const advance = useCallback(() => {
+    if (showHold) return;
+    haptic("light");
+    if (linesLeft) {
+      setLineIndex((v) => v + 1);
+      return;
+    }
+    if (!canLeave) return;
+    nextBeat();
+  }, [canLeave, linesLeft, nextBeat, showHold]);
+
+  /** The film drives itself. A tap only nudges it along. */
+  useEffect(() => {
+    if (phase !== "play") return;
+    if (showHold) return;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(
+      () => {
+        if (linesLeft) {
+          setLineIndex((v) => v + 1);
+          return;
+        }
+        if (canLeave) nextBeat();
+      },
+      linesLeft ? LINE_MS : LAST_MS,
+    );
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [beatIndex, lineIndex, phase, showHold, linesLeft, canLeave, nextBeat]);
+
   const begin = useCallback(() => {
     haptic("heavy");
     vibrate([40, 70, 40]);
@@ -94,61 +182,8 @@ export default function HellApp() {
     doorCreak();
     setPhase("play");
     setBeatIndex(0);
-    setLineIndex(1);
+    setLineIndex(0);
   }, [enableSound]);
-
-  const advance = useCallback(() => {
-    if (showHold) return;
-    haptic("light");
-
-    if (linesLeft) {
-      setLineIndex((v) => v + 1);
-      return;
-    }
-    if (!canLeave) return;
-
-    if (beatIndex + 1 >= total) {
-      const result = pickEnding(completed, slipped);
-      setEnding(result);
-      setPhase("end");
-      judgmentToll();
-      vibrate([60, 90, 60, 90, 140]);
-      notify("success");
-
-      const data = initData.current || getWebApp()?.initData || "";
-      if (!data) {
-        setDelivery("local");
-      } else {
-        fetch("/api/miniapp", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ initData: data, completed, slipped }),
-        })
-          .then((r) => r.json())
-          .then((j: { ok?: boolean; delivered?: boolean }) =>
-            setDelivery(j.ok && j.delivered ? "sent" : "local"),
-          )
-          .catch(() => setDelivery("local"));
-      }
-      return;
-    }
-
-    setBeatIndex((v) => v + 1);
-    setLineIndex(1);
-    setHeld(false);
-    holdMs.current = 0;
-    setHoldProgress(0);
-    setHoldNote("");
-    doneRef.current = false;
-  }, [
-    beatIndex,
-    canLeave,
-    completed,
-    linesLeft,
-    showHold,
-    slipped,
-    total,
-  ]);
 
   /* ---------------- hold ---------------- */
 
@@ -214,6 +249,7 @@ export default function HellApp() {
   useEffect(() => {
     return () => {
       if (frame.current) cancelAnimationFrame(frame.current);
+      if (timer.current) clearTimeout(timer.current);
     };
   }, []);
 
@@ -236,7 +272,7 @@ export default function HellApp() {
 
   const share = useCallback(() => {
     if (!ending) return;
-    shareText(`VIP HELL — ${ending.label}.\n\nOne night. Twelve moments. One lamp.`);
+    shareText(`VIP HELL — ${ending.label}.\n\nOne night. Twelve rooms. One lamp.`);
   }, [ending]);
 
   /* ---------------- render ---------------- */
@@ -245,10 +281,6 @@ export default function HellApp() {
     <>
       <Grain />
       <div className="void" aria-hidden />
-      <div className="bars" aria-hidden>
-        <span />
-        <span />
-      </div>
 
       <button className="sound" onClick={toggleSound} type="button" aria-label="Sound">
         {sound ? "sound on" : "sound off"}
@@ -258,16 +290,17 @@ export default function HellApp() {
         <button className="open" onClick={begin} type="button">
           <span className="open-plate" aria-hidden>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/images/atmo-corridor.jpg" alt="" />
+            <img src="/images/dawn.jpg" alt="" />
+            <span className="plate-fog" />
           </span>
           <span className="open-body">
             <span className="open-mark">03:12</span>
-            <span className="open-a">A hotel that remembers everyone.</span>
-            <span className="open-b">It has forgotten you.</span>
+            <span className="open-a">VIP HELL</span>
+            <span className="open-b">A hotel that remembers everyone.</span>
           </span>
           <span className="open-foot">
             <span className="open-cta">Tap to begin</span>
-            <span className="open-sub">2 min · headphones</span>
+            <span className="open-sub">2 minutes · headphones</span>
           </span>
         </button>
       )}
@@ -277,26 +310,19 @@ export default function HellApp() {
           <div className="plate" key={beat.id}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={beat.image} alt="" />
-            <div className="plate-veil" />
+            <span className="plate-fog" />
+            <span className="plate-vignette" />
           </div>
 
-          <div className="dots" aria-hidden>
-            {BEATS.map((b, i) => (
-              <i key={b.id} data-past={i < beatIndex} data-now={i === beatIndex} />
-            ))}
+          <div className="film-bar" aria-hidden>
+            <span style={{ width: `${((beatIndex + 1) / total) * 100}%` }} />
           </div>
 
-          <div className="line-wrap">
-            {beat.mark && <span className="line-mark">{beat.mark}</span>}
-            <p className="line" key={`${beat.id}-${lineIndex}`}>
-              {currentLine}
-            </p>
-          </div>
+          {beat.mark && <span className="mark">{beat.mark}</span>}
 
           <div className="stage-foot" onClick={(e) => e.stopPropagation()}>
             {showHold ? (
               <div className="hold">
-                <p className="hold-note">{holdNote}</p>
                 <button
                   className={`hold-btn ${holding ? "on" : ""}`}
                   onPointerDown={startHold}
@@ -313,11 +339,12 @@ export default function HellApp() {
                     {holding ? "keep holding" : beat.hold?.label}
                   </span>
                 </button>
+                {holdNote && <p className="hold-note">{holdNote}</p>}
               </div>
             ) : (
-              <span className="tap">
-                {linesLeft ? "tap" : beatIndex + 1 >= total ? "the last page" : "tap"}
-              </span>
+              <p className="line" key={`${beat.id}-${lineIndex}`}>
+                {currentLine}
+              </p>
             )}
           </div>
         </main>
@@ -343,7 +370,7 @@ export default function HellApp() {
           </div>
           <p className="finish-note">
             {delivery === "sent" && "A copy is waiting in your chat."}
-            {delivery === "local" && (inTelegram ? "This page only." : "Open @viphellbot in Telegram.")}
+            {delivery === "local" && (inTelegram ? "This screen only." : "Open @viphellbot in Telegram.")}
             {delivery === "idle" && "Fiction."}
           </p>
         </main>

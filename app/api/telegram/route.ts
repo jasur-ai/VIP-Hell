@@ -14,17 +14,19 @@ type Update = {
   callback_query?: { id: string; from: { id: number }; data?: string };
 };
 
+/** Two short lines. Nothing to scroll, nothing to read twice. */
 const CAPTION = `<b>VIP HELL</b>
+<i>A hotel that remembers everyone.</i>
 
-In 1998 a boy checked into room 404. He never checked out.
+Two minutes. One lamp you have to hold.`;
 
-Two minutes. Twelve moments. One lamp you have to hold.
+const PLAIN = `VIP HELL — a hotel that remembers everyone.
 
-<i>Tap below. Headphones on.</i>`;
+Two minutes. One lamp you have to hold.`;
 
 const HELP = `<b>VIP HELL</b>
 
-Tap <b>Enter the hotel</b> — the story plays one line at a time. Two minutes, nothing to read ahead.
+Press <b>Enter the hotel</b>. The story plays itself — one line at a time, two minutes.
 
 /start — begin
 /whisper — a short story
@@ -51,13 +53,13 @@ async function send(chatId: number, text: string, extra: Record<string, unknown>
 }
 
 /**
- * /start must always deliver the entry button. Photo first; if Telegram cannot
- * fetch it we fall back to text, then to plain text with no markup at all.
+ * /start must always deliver the entry button.
+ * Photo → HTML message → bare text. The third one cannot fail for formatting.
  */
 async function startPage(chatId: number) {
   const photo = await tg("sendPhoto", {
     chat_id: chatId,
-    photo: `${APP_URL}/images/atmo-corridor.jpg`,
+    photo: `${APP_URL}/images/dawn.jpg`,
     caption: CAPTION,
     parse_mode: "HTML",
     reply_markup: keyboard(),
@@ -69,7 +71,7 @@ async function startPage(chatId: number) {
 
   await tg("sendMessage", {
     chat_id: chatId,
-    text: `VIP HELL\n\nA boy checked into room 404 in 1998. He never checked out.\n\nTap below to enter.`,
+    text: PLAIN,
     reply_markup: keyboard(),
   });
 }
@@ -84,27 +86,26 @@ async function statusReport(chatId: number) {
   const me = await tg<{ id: number; username?: string; first_name?: string }>("getMe", {});
   const hook = await tg<{
     url?: string;
-    has_custom_certificate?: boolean;
     pending_update_count?: number;
     last_error_date?: number;
     last_error_message?: string;
   }>("getWebhookInfo", {});
 
-  const lines: string[] = [];
-  lines.push("<b>Diagnostics</b>");
-  lines.push("");
-  lines.push(`token: ${BOT_TOKEN ? "present" : "MISSING"}`);
-  lines.push(`app url: ${escapeHtml(APP_URL)}`);
-  lines.push(`bot: ${me ? `@${escapeHtml(me.username ?? String(me.id))}` : "cannot reach Telegram"}`);
-  lines.push("");
-  lines.push("<b>Webhook</b>");
-  lines.push(`url: ${hook?.url ? escapeHtml(hook.url) : "(not set)"}`);
-  lines.push(`pending: ${hook?.pending_update_count ?? "?"}`);
+  const lines: string[] = [
+    "<b>Diagnostics</b>",
+    "",
+    `token: ${BOT_TOKEN ? "present" : "MISSING"}`,
+    `app url: ${escapeHtml(APP_URL)}`,
+    `bot: ${me ? `@${escapeHtml(me.username ?? String(me.id))}` : "cannot reach Telegram"}`,
+    "",
+    "<b>Webhook</b>",
+    `url: ${hook?.url ? escapeHtml(hook.url) : "(not set)"}`,
+    `pending: ${hook?.pending_update_count ?? "?"}`,
+  ];
   if (hook?.last_error_message) {
     lines.push(`<b>last error:</b> ${escapeHtml(hook.last_error_message)}`);
   }
-  lines.push("");
-  lines.push("<b>Recent calls</b>");
+  lines.push("", "<b>Recent calls</b>");
   if (!log.length) lines.push("(none)");
   for (const entry of log.slice(-6)) {
     lines.push(
