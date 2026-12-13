@@ -43,7 +43,10 @@ function keyboard() {
   return {
     inline_keyboard: [
       [{ text: "🚪 Enter the hotel", web_app: { url: `${APP_URL}/` } }],
-      [{ text: "🕯 Whisper", callback_data: "whisper" }],
+      [
+        { text: "🔑 Go deeper", web_app: { url: `${APP_URL}/?night=2` } },
+        { text: "🕯 Whisper", callback_data: "whisper" },
+      ],
     ],
   };
 }
@@ -122,6 +125,52 @@ async function statusReport(chatId: number) {
   }
 
   await send(chatId, lines.join("\n"));
+}
+
+/**
+ * The bot is the only door. Saying one of the gate lines opens the next night.
+ * Nothing here offers a replay button — the night deepens or it keeps you.
+ */
+const GATES: { line: RegExp; night: number; reply: string }[] = [
+  {
+    line: /^\s*i came back\s*$/i,
+    night: 2,
+    reply: `<b>The register was still open.</b>
+
+You are on the second page now. The street outside is closed — you will not be
+passing it again.
+
+The clock is shorter tonight. <b>01:55.</b>`,
+  },
+  {
+    line: /^\s*you already have my name\s*$/i,
+    night: 3,
+    reply: `<b>He read it out without looking up.</b>
+
+The lobby is gone. There is no guest book now — only the book, and the boy.
+
+<b>01:25.</b> Hold things for longer, or do not hold them at all.`,
+  },
+  {
+    line: /^\s*give it back\s*$/i,
+    night: 4,
+    reply: `<b>The wallpaper comes away easily.</b>
+
+There is nothing behind it. That is the answer.
+
+There is no clock after this one. There is also no door you walk out of.
+
+<i>Room 404 is ready.</i>`,
+  },
+];
+
+async function gateReply(text: string): Promise<string | null> {
+  const gate = GATES.find((g) => g.line.test(text.trim()));
+  if (!gate) return null;
+  const deepLink = `https://t.me/viphellbot/app?night=${gate.night}`;
+  return `${gate.reply}
+
+<a href="${deepLink}">Go in →</a>`;
 }
 
 /**
@@ -214,6 +263,13 @@ async function handleMessage(message: NonNullable<Update["message"]>) {
       }
       if (!raw) {
         await send(chatId, "The house only hears words.", { reply_markup: keyboard() });
+        return;
+      }
+      const gate = await gateReply(raw);
+      if (gate) {
+        await tg("sendChatAction", { chat_id: chatId, action: "typing" });
+        await new Promise((r) => setTimeout(r, 1200));
+        await send(chatId, gate, { reply_markup: keyboard() });
         return;
       }
       await tg("sendChatAction", { chat_id: chatId, action: "typing" });

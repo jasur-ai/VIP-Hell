@@ -978,3 +978,98 @@ button {
     display: none;
   }
 }
+
+/* ---------- the room behind the app ---------- */
+
+.yt-bed-wrap {
+  position: fixed;
+  width: 2px;
+  height: 2px;
+  left: -10px;
+  bottom: -10px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* ---------- night counter ---------- */
+
+.hud-night {
+  font-family: var(--sans);
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(244, 239, 230, 0.42);
+  padding-right: 10px;
+  border-right: 1px solid rgba(244, 239, 230, 0.14);
+}
+
+/* ---------- the gate: the only way into the next night ---------- */
+
+.gate-hint {
+  margin: 14px 0 3px !important;
+  font-family: var(--sans);
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(244, 239, 230, 0.45) !important;
+}
+
+.gate-hint b {
+  display: block;
+  margin-top: 7px;
+  font-family: var(--serif);
+  font-size: 17px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.gate-input {
+  width: 100%;
+  margin-top: 12px;
+  padding: 13px 15px;
+  border: 1px solid rgba(198, 58, 79, 0.45);
+  background: rgba(8, 4, 6, 0.6);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 16px;
+  font-style: italic;
+  outline: none;
+}
+
+.gate-input::placeholder {
+  color: rgba(244, 239, 230, 0.3);
+}
+
+.gate-input:focus {
+  border-color: rgba(198, 58, 79, 0.85);
+  box-shadow: 0 0 26px rgba(198, 58, 79, 0.2);
+}
+
+.gate-btn {
+  margin-top: 9px;
+}
+
+.gate-note {
+  margin: 10px 0 0 !important;
+  font-size: 12.5px !important;
+  font-style: italic;
+  color: rgba(244, 239, 230, 0.5) !important;
+}
+
+.finish.opening {
+  animation: openDoor 1.4s cubic-bezier(0.16, 0.9, 0.2, 1) both;
+}
+
+@keyframes openDoor {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    filter: blur(16px);
+    transform: scale(1.08);
+  }
+}

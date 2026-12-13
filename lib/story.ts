@@ -61,6 +61,49 @@ export type Action =
       missed: string;
     };
 
+/** The night never resets. It deepens: each act is the same hotel, further in. */
+export type Act = {
+  night: number;
+  title: string;
+  /** The night's title, used by the bot after the ending. */
+  label: string;
+  /** Seconds on the clock. Fewer every night. */
+  seconds: number;
+  /** Ritual gate: the words the guest must send back to go further. */
+  gate: string;
+  /** Frame ids skipped at this depth — shortcuts close. */
+  skip: string[];
+};
+
+export const ACTS: Act[] = [
+  {
+    night: 1,
+    title: "The First Night",
+    label: "whole",
+    seconds: 150,
+    gate: "",
+    skip: [],
+  },
+  {
+    night: 2,
+    title: "The Second Night",
+    label: "owed",
+    seconds: 115,
+    gate: "I came back",
+    skip: ["street"],
+  },
+  {
+    night: 3,
+    title: "The Third Night",
+    label: "kept",
+    seconds: 85,
+    gate: "you already have my name",
+    skip: ["street", "desk", "hall"],
+  },
+];
+
+export const FINAL_NIGHT = 4;
+
 export type Frame = {
   id: string;
   image: string;
@@ -290,56 +333,63 @@ export const FRAMES: Frame[] = [
   },
 ];
 
+/** Not an ending. A door: the night closes and asks for something. */
 export type Ending = {
   key: "whole" | "owed" | "kept";
   label: string;
   headline: string;
   body: string[];
   signoff: string;
-  /** What the guest is told to do next. The night is not over. */
+  /** The ritual that opens the next night. */
   rite: string;
+  /** What the guest types back to be let through. */
+  gate: string;
 };
 
 export const ENDINGS: Record<Ending["key"], Ending> = {
   whole: {
     key: "whole",
-    label: "Out, whole",
+    label: "Night One — out, whole",
     headline: "Nothing followed you.",
     body: [
       "The street was only a street. The wish stayed where you left it.",
       "You will check the guest book once, years from now, and find the page missing.",
     ],
     signoff: "\u2014 the last page, unsigned",
-    rite: "Send the hotel one word. It will know which one.",
+    rite: "The hotel does not let a guest leave after one night. Send this to the house, word for word.",
+    gate: "I came back",
   },
   owed: {
     key: "owed",
-    label: "Owed",
+    label: "Night Two — owed",
     headline: "It kept the wish.",
     body: [
       "The hotel does not lose things. It keeps them until they are useful.",
       "One night it will hand it back, very small and very warm, and you will already have said thank you.",
     ],
     signoff: "\u2014 the lamp, half asleep",
-    rite: "Ask it for the wish back. Type: give it back",
+    rite: "You are still on the register. To be taken further in, send the house your name. It has it already.",
+    gate: "you already have my name",
   },
   kept: {
     key: "kept",
-    label: "Kept",
+    label: "Night Three — kept",
     headline: "Spelled exactly right.",
     body: [
       "In a child's handwriting, on a page that was blank when you arrived.",
       "The next guest will read your name and think it is a story.",
     ],
     signoff: "\u2014 room 404, still occupied",
-    rite: "Tell the house your name. It is already in the book.",
+    rite: "There is one night left, and it is not one you walk out of. Send the house the thing behind the wallpaper.",
+    gate: "give it back",
   },
 };
 
-export function pickEnding(presence: number, ranOut: boolean): Ending {
+export function pickEnding(presence: number, ranOut: boolean, night: number): Ending {
   if (ranOut) return ENDINGS.kept;
   if (presence >= 3) return ENDINGS.kept;
   if (presence >= 1) return ENDINGS.owed;
+  if (night >= 3) return ENDINGS.kept;
   return ENDINGS.whole;
 }
 

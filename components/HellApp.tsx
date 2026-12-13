@@ -1,7 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FRAMES, NIGHT_SECONDS, PRESENCE_MAX, pickEnding, type Ending, type Frame } from "@/lib/story";
+import {
+  ACTS,
+  FINAL_NIGHT,
+  FRAMES,
+  PRESENCE_MAX,
+  pickEnding,
+  type Ending,
+  type Frame,
+} from "@/lib/story";
 import { getWebApp, haptic, notify, shareText, vibrate } from "@/lib/telegram-web";
 import {
   doorCreak,
@@ -22,8 +30,9 @@ import {
   whisperVoice,
 } from "@/lib/audio";
 import { Grain, useTelegramChrome } from "@/components/Chrome";
+import { MusicBed } from "@/components/MusicBed";
 
-type Phase = "open" | "play" | "end";
+type Phase = "open" | "play" | "end" | "gate";
 type Verdict = "hit" | "miss" | null;
 
 function mmss(seconds: number) {
@@ -32,11 +41,12 @@ function mmss(seconds: number) {
 }
 
 /**
- * One night at the hotel.
+ * The hotel, over and over — but never the same way twice.
  *
- * A single clock runs the whole time. Actions burn it or buy it back. Three
- * rituals interrupt the game and turn it into a rite. Two frames cut hard.
- * It never ends with "try again" — it ends by sending you to the chat.
+ * Night 1 closes with a door: the guest sends the gate line to the chat and
+ * comes back deeper. Night 2 loses the street. Night 3 loses the shortcuts and
+ * the clock. Night 4 is the one you do not walk out of. There is no replay
+ * button anywhere; the only way back in is through the house.
  */
 export default function HellApp() {
   const { inTelegram } = useTelegramChrome();
@@ -49,7 +59,10 @@ export default function HellApp() {
   const [delivery, setDelivery] = useState<"idle" | "sent" | "local">("idle");
   const [sound, setSound] = useState(false);
   const [wish, setWish] = useState("");
-  const [night, setNight] = useState(NIGHT_SECONDS);
+  const [nightNo, setNightNo] = useState(1);
+  const [night, setNight] = useState(ACTS[0].seconds);
+  const [gateTyped, setGateTyped] = useState("");
+  const [gateOk, setGateOk] = useState(false);
 
   /* action */
   const [left, setLeft] = useState(0);
@@ -74,12 +87,14 @@ export default function HellApp() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const spellRef = useRef(-1);
-  const nightRef = useRef(NIGHT_SECONDS);
+  const nightRef = useRef(ACTS[0].seconds);
   const lastTick = useRef(0);
   const pausedRef = useRef(false);
 
-  const frame: Frame = FRAMES[Math.min(index, FRAMES.length - 1)];
-  const total = FRAMES.length;
+  const act = ACTS[Math.min(nightNo, ACTS.length) - 1];
+  const frames = FRAMES.filter((f) => !act.skip.includes(f.id));
+  const frame: Frame = frames[Math.min(index, frames.length - 1)] ?? FRAMES[0];
+  const total = frames.length;
   const action = frame.action;
   const caption = frame.caption.replace("{wish}", wish || "something");
   const rite = frame.ritual
@@ -115,8 +130,10 @@ export default function HellApp() {
   /* ---------------- sound ---------------- */
 
   const enableSound = useCallback(() => {
+    // The room is the YouTube bed now. WebAudio only adds events on top,
+    // so the ambience bed stays near-silent instead of fighting the music.
     if (isRunning()) return;
-    startAmbience(0.2);
+    startAmbience(0.06);
     setSound(true);
   }, []);
 
@@ -127,7 +144,7 @@ export default function HellApp() {
       setSound(false);
       return;
     }
-    startAmbience(0.2);
+    startAmbience(0.06);
     setSound(true);
   }, []);
 
@@ -143,7 +160,7 @@ export default function HellApp() {
     (ranOut: boolean) => {
       if (nightRaf.current) cancelAnimationFrame(nightRaf.current);
       nightRaf.current = null;
-      const result = pickEnding(presenceRef.current, ranOut);
+      const result = pickEnding(presenceRef.current, ranOut, nightNo);
       setEnding(result);
       setPhase("end");
       judgmentToll();
@@ -158,7 +175,13 @@ export default function HellApp() {
       fetch("/api/miniapp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ initData: data, presence: presenceRef.current, wish, ranOut }),
+        body: JSON.stringify({
+          initData: data,
+          presence: presenceRef.current,
+          wish,
+          ranOut,
+          night: nightNo,
+        }),
       })
         .then((r) => r.json())
         .then((j: { ok?: boolean; delivered?: boolean }) =>
@@ -166,7 +189,7 @@ export default function HellApp() {
         )
         .catch(() => setDelivery("local"));
     },
-    [wish],
+    [wish, nightNo],
   );
 
   useEffect(() => {
@@ -226,7 +249,7 @@ export default function HellApp() {
       setDone(hit);
       setVerdict(hit ? "hit" : "miss");
       if (hit) {
-        nightRef.current = Math.min(NIGHT_SECONDS, nightRef.current + 3);
+        nightRef.current = Math.min(act.seconds, nightRef.current + 3);
         haptic("heavy");
         vibrate([40, 60, 40]);
         whisperSweep(0.5);
@@ -411,10 +434,15 @@ export default function HellApp() {
 
   useEffect(() => {
     if (phase !== "play") return;
-    setTension(Math.min(0.95, 0.35 + (1 - nightRef.current / NIGHT_SECONDS) * 0.6));
-  }, [night, phase]);
+    setTension(
+      Math.min(
+        0.95,
+        0.3 + (nightNo - 1) * 0.12 + (1 - nightRef.current / Math.max(1, act.seconds)) * 0.5,
+      ),
+    );
+  }, [night, phase, nightNo, act.seconds]);
 
-  /* ---------------- begin / restart ---------------- */
+  /* ---------------- begin / the door ---------------- */
 
   const begin = useCallback(() => {
     haptic("heavy");
@@ -422,11 +450,11 @@ export default function HellApp() {
     enableSound();
     doorCreak();
     footsteps(3);
-    nightRef.current = NIGHT_SECONDS;
-    setNight(NIGHT_SECONDS);
+    nightRef.current = act.seconds;
+    setNight(act.seconds);
     setPhase("play");
     setIndex(0);
-  }, [enableSound]);
+  }, [enableSound, act.seconds]);
 
   const leave = useCallback(() => {
     shareText(
@@ -435,6 +463,49 @@ export default function HellApp() {
         : "VIP HELL — one wish. It keeps something back.",
     );
   }, [ending]);
+
+  /** Next night in the same life. The clock gets shorter, the shortcuts close. */
+  const goDeeper = useCallback(() => {
+    const nextNight = Math.min(FINAL_NIGHT, nightNo + 1);
+    const nextAct = ACTS[Math.min(nextNight, ACTS.length) - 1];
+    clearTimers();
+    setNightNo(nextNight);
+    nightRef.current = nextAct.seconds;
+    setNight(nextAct.seconds);
+    setIndex(0);
+    setPresence(0);
+    setVerdict(null);
+    setDone(false);
+    setTaps(0);
+    setProgress(0);
+    setEnding(null);
+    setDelivery("idle");
+    setGateTyped("");
+    setGateOk(false);
+    setRiteOpen(false);
+    resolvedRef.current = false;
+    setPhase("play");
+    doorCreak();
+  }, [clearTimers, nightNo]);
+
+  /** The only door back in: send the house its line, and it opens deeper. */
+  const tryGate = useCallback(() => {
+    const clean = (v: string) =>
+      v.toLowerCase().replace(/[^a-zа-яё\s']/gi, "").replace(/\s+/g, " ").trim();
+    const ok = clean(gateTyped) === clean(ending?.gate ?? ACTS[0].gate);
+    if (!ok) {
+      vibrate([70, 50, 70]);
+      notify("warning");
+      thump(0.7);
+      return;
+    }
+    setGateOk(true);
+    haptic("heavy");
+    vibrate([50, 80, 50, 80, 160]);
+    toll(0.7);
+    goDeeper();
+  }, [gateTyped, ending, goDeeper]);
+
 
   useEffect(() => {
     return () => {
@@ -454,6 +525,7 @@ export default function HellApp() {
     <>
       <Grain />
       <div className="void" aria-hidden />
+      <MusicBed on={sound && (phase === "play" || phase === "end")} duck={riteOpen} />
       <div className={`hurt ${flash ? "on" : ""}`} aria-hidden />
 
       <button className="sound" onClick={toggleSound} type="button" aria-label="Sound">
@@ -495,6 +567,7 @@ export default function HellApp() {
           </div>
 
           <div className="hud" aria-hidden>
+            <span className="hud-night">n{nightNo}</span>
             <span className={`hud-clock ${urgent ? "urgent" : ""}`}>{mmss(night)}</span>
             {frame.mark && <span className="hud-mark">{frame.mark}</span>}
             <span className="hud-presence">
@@ -661,25 +734,50 @@ export default function HellApp() {
       )}
 
       {phase === "end" && ending && (
-        <main className="finish">
-          <span className="finish-mark">{ending.label}</span>
+        <main className={`finish ${gateOk ? "opening" : ""}`}>
+          <span className="finish-mark">
+            night {nightNo} of {ACTS.length}
+          </span>
           <h1 className="finish-head">{ending.headline}</h1>
           <div className="finish-body">
             {ending.body.map((p) => (
               <p key={p}>{p}</p>
             ))}
           </div>
-          {wish && <p className="finish-wish">You wished for “{wish}”.</p>}
+          {wish && <p className="finish-wish">You wished for \u201c{wish}\u201d.</p>}
           <p className="finish-sign">{ending.signoff}</p>
 
           <div className="finish-rite">
             <span className="finish-rite-k">the night is not over</span>
             <p>{ending.rite}</p>
+            <p className="gate-hint">
+              type it exactly: <b>{ending.gate}</b>
+            </p>
+            <input
+              className="gate-input"
+              value={gateTyped}
+              onChange={(e) => setGateTyped(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") tryGate();
+              }}
+              placeholder="the line the house gave you"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <button className="big-btn gate-btn" onClick={tryGate} type="button">
+              <span className="big-label">Let me further in</span>
+            </button>
+            <p className="gate-note">
+              {gateOk
+                ? "The door opens."
+                : "Wrong words and the corridor gets longer. Say it exactly."}
+            </p>
           </div>
 
           <div className="finish-actions">
-            <button className="act primary" onClick={leave} type="button">
-              Open the chat
+            <button className="act" onClick={leave} type="button">
+              Send the line to the chat instead
             </button>
           </div>
           <p className="finish-note">

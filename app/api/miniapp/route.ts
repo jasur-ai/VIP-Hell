@@ -5,7 +5,13 @@ import { pickEnding } from "@/lib/story";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Body = { initData?: string; presence?: number; wish?: string; ranOut?: boolean };
+type Body = {
+  initData?: string;
+  presence?: number;
+  wish?: string;
+  ranOut?: boolean;
+  night?: number;
+};
 
 export async function POST(request: Request) {
   let body: Body;
@@ -30,7 +36,8 @@ export async function POST(request: Request) {
   const presence = Math.max(0, Math.min(9, Number(body.presence ?? 0) || 0));
   const wish = (body.wish ?? "").trim().slice(0, 40);
   const ranOut = Boolean(body.ranOut);
-  const ending = pickEnding(presence, ranOut);
+  const night = Math.max(1, Math.min(9, Number(body.night ?? 1) || 1));
+  const ending = pickEnding(presence, ranOut, night);
 
   const delivered = verified.user?.id
     ? await tg("sendMessage", {
@@ -48,9 +55,13 @@ export async function POST(request: Request) {
           "",
           `🕯 <b>The night is not over.</b>`,
           escapeHtml(ending.rite),
+          "",
+          `Say it here: <b>${escapeHtml(ending.gate)}</b>`,
         ].join("\n"),
         reply_markup: {
-          inline_keyboard: [[{ text: "🚪 Again", web_app: { url: `${APP_URL}/` } }]],
+          inline_keyboard: [
+            [{ text: "🔑 Let me further in", web_app: { url: `${APP_URL}/` } }],
+          ],
         },
       })
     : null;
