@@ -51,6 +51,19 @@ function mmss(seconds: number) {
 export default function HellApp() {
   const { inTelegram } = useTelegramChrome();
 
+  /** Deep link (?night=N) from the chat; read before the first paint. */
+  const deepNight = useRef(
+    typeof window === "undefined"
+      ? 1
+      : Math.max(
+          1,
+          Math.min(
+            ACTS.length,
+            Number(new URLSearchParams(window.location.search).get("night") ?? 0) || 1,
+          ),
+        ),
+  );
+
   const [phase, setPhase] = useState<Phase>("open");
   const [index, setIndex] = useState(0);
   const [presence, setPresence] = useState(0);
@@ -59,8 +72,8 @@ export default function HellApp() {
   const [delivery, setDelivery] = useState<"idle" | "sent" | "local">("idle");
   const [sound, setSound] = useState(false);
   const [wish, setWish] = useState("");
-  const [nightNo, setNightNo] = useState(1);
-  const [night, setNight] = useState(ACTS[0].seconds);
+  const [nightNo, setNightNo] = useState(deepNight.current);
+  const [night, setNight] = useState(ACTS[Math.min(deepNight.current, ACTS.length) - 1].seconds);
   const [gateTyped, setGateTyped] = useState("");
   const [gateOk, setGateOk] = useState(false);
 
@@ -87,7 +100,7 @@ export default function HellApp() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const spellRef = useRef(-1);
-  const nightRef = useRef(ACTS[0].seconds);
+  const nightRef = useRef(ACTS[Math.min(deepNight.current, ACTS.length) - 1].seconds);
   const lastTick = useRef(0);
   const pausedRef = useRef(false);
 
@@ -540,15 +553,21 @@ export default function HellApp() {
             <span className="plate-fog" />
           </span>
           <span className="open-body">
-            <span className="open-mark">VIP HELL · 03:12</span>
-            <span className="open-a">One wish.</span>
+            <span className="open-mark">
+              VIP HELL · 03:12{nightNo > 1 ? ` · night ${nightNo}` : ""}
+            </span>
+            <span className="open-a">{nightNo > 1 ? act.title : "One wish."}</span>
             <span className="open-b">
-              The hotel grants it tonight. It keeps something back.
+              {nightNo > 1
+                ? "You are further in than you were. The clock is shorter."
+                : "The hotel grants it tonight. It keeps something back."}
             </span>
           </span>
           <span className="open-foot">
             <span className="open-cta">Tap to begin</span>
-            <span className="open-sub">the night is 2:30 long · headphones</span>
+            <span className="open-sub">
+              {mmss(act.seconds)} on the clock · headphones · sound on
+            </span>
           </span>
         </button>
       )}
